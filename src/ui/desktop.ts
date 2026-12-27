@@ -36,10 +36,22 @@ import type { LayoutStore, LayoutEntry } from './layout';
 /**
  * Main-thread UI glue for one app process. The worker sends `app` messages;
  * the kernel routes them here by pid. Glue renders into the window body and
- * answers user input by pushing back through the kernel (phase 4+).
+ * answers user input by pushing back through the kernel.
  */
 export interface AppGlue {
   handle(payload: unknown): void;
+}
+
+/** Everything a glue factory needs to build UI glue for a new process. */
+export interface GlueContext {
+  /** The spawned process's pid; glue pushes UI events back to it. */
+  pid: number;
+  /** The window the glue renders into and observes for input. */
+  window: AppWindow;
+  /** The kernel, for pushing UI events to the process. */
+  kernel: Kernel;
+  /** The installed manifest (lets the factory branch on app id). */
+  manifest: AppManifest;
 }
 
 export interface DesktopOptions {
@@ -51,6 +63,12 @@ export interface DesktopOptions {
   layout: LayoutStore;
   /** The ui service; the desktop binds confirm/open implementations. */
   ui: UiService;
+  /**
+   * Builds main-thread UI glue for an app at launch. Called once per launch
+   * before any `app` message can arrive; returning undefined keeps the app
+   * headless (it drives itself purely through syscalls).
+   */
+  glueFactory?: (context: GlueContext) => AppGlue | undefined;
 }
 
 interface OpenWindow {
@@ -77,6 +95,7 @@ export class Desktop {
   private readonly appearance: AppearanceManager;
   private readonly layout: LayoutStore;
   private readonly ui: UiService;
+  private readonly glueFactory: ((context: GlueContext) => AppGlue | undefined) | undefined;
 
   private readonly windows = new Map<number, OpenWindow>();
   /** Most-recently-focused pids first; the last entry is the focused window. */
@@ -105,6 +124,7 @@ export class Desktop {
     this.appearance = options.appearance;
     this.layout = options.layout;
     this.ui = options.ui;
+    this.glueFactory = options.glueFactory;
   }
 
   /** Build the surface, wire every listener, restore the layout, start. */
@@ -338,7 +358,15 @@ export class Desktop {
     };
     const pid = this.kernel.spawn(manifest);
     const win = new AppWindow(pid, manifest, rect, this.hooksFor(pid), () => this.bounds());
-    const open: OpenWindow = { pid, manifest, window: win, glue: undefined, hung: false };
+    // The glue is attached before the first task yields, so no `app` message
+    // from the worker can outrun it (spawn's init delivery is asynchronous).
+    const open: OpenWindow = {
+      pid,
+      manifest,
+      window: win,
+      glue: this.glueFactory?.({ pid, window: win, kernel: this.kernel, manifest }),
+      hung: false,
+    };
     this.layer.append(win.element);
     this.windows.set(pid, open);
     this.focusStack.push(pid);

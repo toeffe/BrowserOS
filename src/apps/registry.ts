@@ -18,8 +18,25 @@ export const SPIN_MANIFEST: AppManifest = {
   permissions: [],
 };
 
+export const TERMINAL_MANIFEST: AppManifest = {
+  id: 'terminal',
+  name: 'Terminal',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="2" y="3" width="20" height="18" rx="2"/>' +
+    '<path d="M7 9l4 4-4 4"/>' +
+    '<path d="M13 17h4"/>' +
+    '</svg>',
+  description:
+    'A shell with pipes, redirection, variables, history and tab completion. ' +
+    'Runs commands in its own worker; file access goes through the kernel.',
+  keywords: ['shell', 'terminal', 'console', 'sh', 'cli', 'command'],
+  permissions: ['fs.read', 'fs.write', 'fs.delete', 'proc.view', 'proc.control', 'proc.spawn'],
+};
+
 const MANIFESTS: Record<string, AppManifest> = {
   spin: SPIN_MANIFEST,
+  terminal: TERMINAL_MANIFEST,
 };
 
 export function getManifest(appId: string): AppManifest | undefined {
@@ -38,6 +55,8 @@ export function createAppWorker(appId: string): Worker {
   switch (appId) {
     case 'spin':
       return new Worker(new URL('./spin/index.ts', import.meta.url), { type: 'module' });
+    case 'terminal':
+      return new Worker(new URL('./terminal/index.ts', import.meta.url), { type: 'module' });
     default:
       throw new Error(`no worker module is registered for app "${appId}"`);
   }

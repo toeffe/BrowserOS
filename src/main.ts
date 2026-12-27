@@ -1,9 +1,11 @@
-// NovaOS boot entry. Phase 3: the full desktop shell. The kernel, the
-// virtual file system (IndexedDB-backed), the notify/storage/ui services,
-// appearance and layout persistence all come up here, then the Desktop takes
-// over the page: windows, taskbar, launcher, notifications, context menus.
-// File watchers registered by apps are fed fs:changed events into per-process
-// pushes; the window layout is flushed to kv on pagehide.
+// NovaOS boot entry. Phase 4: the desktop shell plus the Terminal app. The
+// kernel, the virtual file system (IndexedDB-backed), the notify/storage/ui
+// services, appearance and layout persistence all come up here, then the
+// Desktop takes over the page: windows, taskbar, launcher, notifications,
+// context menus. Apps that have a UI get main-thread glue built at launch
+// (the Terminal's renderer + keystroke bridge for now); file watchers
+// registered by apps are fed fs:changed events into per-process pushes; the
+// window layout is flushed to kv on pagehide.
 
 import { EventBus } from './kernel/bus';
 import { Kernel } from './kernel/kernel';
@@ -15,6 +17,8 @@ import { UiService } from './services/ui';
 import { AppearanceManager } from './ui/appearance';
 import { LayoutStore } from './ui/layout';
 import { Desktop } from './ui/desktop';
+import type { GlueContext } from './ui/desktop';
+import { TerminalGlue } from './apps/terminal/glue';
 import './styles/base.css';
 import './styles/desktop.css';
 
@@ -42,7 +46,16 @@ async function boot(): Promise<void> {
   await appearance.load();
   const layout = new LayoutStore({ store });
 
-  const desktop = new Desktop({ root, bus, kernel, appearance, layout, ui });
+  const desktop = new Desktop({
+    root,
+    bus,
+    kernel,
+    appearance,
+    layout,
+    ui,
+    glueFactory: (context: GlueContext) =>
+      context.manifest.id === 'terminal' ? new TerminalGlue(context) : undefined,
+  });
   await desktop.mount();
 
   // Feed fs watchers: the service tracks which pids watch which paths; the

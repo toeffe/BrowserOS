@@ -113,6 +113,26 @@ export class Shell {
     return this.historyList;
   }
 
+  /** The built-in command names, in registration order (tab completion). */
+  get commands(): readonly string[] {
+    return [...this.builtins.keys()];
+  }
+
+  /**
+   * Seed the history from a persisted store (the terminal does this at boot).
+   * These lines already ran elsewhere, so `env.remember` is deliberately
+   * skipped — seeding would otherwise rewrite them straight back to disk.
+   */
+  seedHistory(lines: readonly string[]): void {
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed !== '') this.historyList.push(trimmed);
+    }
+    if (this.historyList.length > MAX_HISTORY) {
+      this.historyList.splice(0, this.historyList.length - MAX_HISTORY);
+    }
+  }
+
   /** Run one input line. Errors surface on stderr; the shell stays usable. */
   async runLine(line: string, io: ExecIo = this.io): Promise<void> {
     const trimmed = line.trim();

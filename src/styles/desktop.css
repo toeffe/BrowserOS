@@ -781,3 +781,47 @@ input:focus-visible {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------- terminal */
+
+/* The Terminal app's screen: a flat list of lines in monospace. The body
+   element is the scroll container; the caret is a block glyph after the
+   input text on the line the shell is typing into. */
+
+.nova-term {
+  min-height: 100%;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.nova-term-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nova-term-prompt {
+  color: var(--accent);
+}
+
+/* Caret: solid block while the shell waits for input. */
+.nova-term-input .nova-term-text::after {
+  content: '▊';
+  margin-left: 1px;
+}
+
+/* Blink is an enhancement: under reduced motion the caret stays solid. */
+@media (prefers-reduced-motion: no-preference) {
+  .nova-term-input .nova-term-text::after {
+    animation: nova-term-blink 1.1s step-end infinite;
+  }
+}
+
+@keyframes nova-term-blink {
+  50% {
+    opacity: 0;
+  }
+}

@@ -595,4 +595,20 @@ describe('Shell executor', () => {
     expect(err()).toContain('mkdir: parent "/home/user/missing" does not exist');
     expect(kernel.dirs.has('/home/user/missing/deep')).toBe(false);
   });
+
+  it('exposes the built-in command names', () => {
+    const { shell } = makeShell();
+    expect(shell.commands).toContain('echo');
+    expect(shell.commands).toContain('history');
+    expect(shell.commands).toContain('exit');
+  });
+
+  it('seeds history without remembering the seeded lines', async () => {
+    const { shell, kernel, out } = makeShell();
+    shell.seedHistory(['  echo one  ', '', '   ', 'echo two']);
+    expect(kernel.remembered).toHaveLength(0);
+    await shell.runLine('history');
+    expect(out()).toContain('echo one');
+    expect(out()).toContain('echo two');
+  });
 });
