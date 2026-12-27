@@ -30,6 +30,22 @@ import './styles/base.css';
 import './styles/desktop.css';
 import './styles/apps.css';
 
+/**
+ * Resolve once the page has fully loaded — every subresource, including the
+ * stylesheets, has arrived and been applied. Engines warn when JavaScript
+ * forces a layout before that point, and a forced layout on a still-unstyled
+ * page measures the wrong geometry. NovaOS's first layout pass reads real
+ * pixels (the taskbar's height for window clamping, restored window scenes),
+ * so we hold the desktop mount until `load`; the first paint is then styled
+ * and correctly measured, with no flash of unstyled content.
+ */
+function waitForPageLoad(): Promise<void> {
+  if (document.readyState === 'complete') return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    window.addEventListener('load', () => resolve(), { once: true });
+  });
+}
+
 async function boot(): Promise<void> {
   const root = document.getElementById('root');
   if (root === null) {
@@ -95,6 +111,10 @@ async function boot(): Promise<void> {
       }
     },
   });
+  // Hold the mount until the page is fully loaded so the first layout pass
+  // (window clamping, restored scenes) measures styled geometry — see
+  // waitForPageLoad.
+  await waitForPageLoad();
   await desktop.mount();
 
   // Feed fs watchers: the service tracks which pids watch which paths; the
