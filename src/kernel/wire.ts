@@ -9,7 +9,7 @@ export type Signal = 'SIGTERM' | 'SIGKILL';
 export type { ErrorCode, SyscallFailure };
 
 /** Push topics the kernel can send to a process at any time. */
-export type PushTopic = 'fs' | 'proc';
+export type PushTopic = 'fs' | 'proc' | 'ui';
 
 export interface FsChangeEvent {
   path: string;

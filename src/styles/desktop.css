@@ -1,0 +1,783 @@
+/* NovaOS desktop layer: the window manager, taskbar, launcher, notification
+   center, context menu and dialogs. Theme overrides ride on data attributes
+   set by the appearance manager (they win over base.css's media query by
+   specificity); wallpapers are applied inline by the desktop surface. */
+
+/* ------------------------------------------------------------- theme overrides */
+
+html[data-theme='light'] {
+  --bg: #f4f2ee;
+  --surface: #ffffff;
+  --surface-alt: #ece9e3;
+  --ink: #1d1c1a;
+  --ink-soft: #5d5a54;
+  --accent: #2f6f5e;
+  --accent-soft: #dcefe9;
+  --danger: #a63d2f;
+  --warn: #9a6b1f;
+  --border: #d8d4cc;
+}
+
+html[data-theme='dark'] {
+  --bg: #161513;
+  --surface: #201f1c;
+  --surface-alt: #2a2823;
+  --ink: #e8e6e1;
+  --ink-soft: #a4a09a;
+  --accent: #58b8a0;
+  --accent-soft: #1e3a33;
+  --danger: #e0705c;
+  --warn: #d9a94e;
+  --border: #3a3833;
+}
+
+/* --------------------------------------------------------------- structure */
+
+.nova-desktop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.nova-wallpaper {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.nova-window-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* ----------------------------------------------------------------- windows */
+
+.nova-window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
+  overflow: hidden;
+}
+
+.nova-window[data-maximized='true'] {
+  border-radius: 0;
+}
+
+.nova-window-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+  flex: none;
+}
+
+.nova-window-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+
+.nova-window-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nova-window-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nova-window-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.nova-window-btn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nova-window-btn:hover {
+  background: var(--accent-soft);
+}
+
+.nova-window-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface);
+}
+
+/* Resize grips: eight invisible hit areas on edges and corners. */
+.nova-window-grip {
+  position: absolute;
+  z-index: 2;
+}
+
+.nova-window-grip[data-handle='n'] {
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.nova-window-grip[data-handle='s'] {
+  bottom: 0;
+  left: 12px;
+  right: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.nova-window-grip[data-handle='w'] {
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.nova-window-grip[data-handle='e'] {
+  right: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.nova-window-grip[data-handle='nw'] {
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+.nova-window-grip[data-handle='ne'] {
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+
+.nova-window-grip[data-handle='sw'] {
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+
+.nova-window-grip[data-handle='se'] {
+  bottom: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+.nova-snap-preview {
+  position: absolute;
+  z-index: 1;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
+/* ----------------------------------------------------------- desktop icons */
+
+.nova-desktop-icons {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 1;
+}
+
+.nova-desktop-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 88px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.nova-desktop-icon:hover,
+.nova-desktop-icon:focus-visible {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  border-color: var(--border);
+}
+
+.nova-desktop-icon .icon-glyph {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  color: var(--accent);
+}
+
+.nova-desktop-icon .icon-glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nova-desktop-icon .icon-label {
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ----------------------------------------------------------------- taskbar */
+
+.nova-taskbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px;
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+  z-index: 30;
+}
+
+.nova-launcher-button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nova-launcher-button:hover {
+  background: var(--accent-soft);
+}
+
+.nova-taskbar-apps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.nova-taskbar-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 160px;
+}
+
+.nova-taskbar-app.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.nova-taskbar-app.minimized {
+  opacity: 0.75;
+}
+
+.nova-taskbar-app.hung {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.nova-taskbar-app .app-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.nova-taskbar-app .app-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nova-taskbar-app .app-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nova-taskbar-spacer {
+  flex: 1;
+}
+
+.nova-taskbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nova-bell {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 5px 9px;
+  cursor: pointer;
+}
+
+.nova-bell:hover {
+  background: var(--accent-soft);
+}
+
+.nova-bell-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.nova-theme-button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 5px 9px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.nova-theme-button:hover {
+  background: var(--accent-soft);
+}
+
+.nova-clock {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* ---------------------------------------------------------------- launcher */
+
+.nova-launcher {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.25);
+  z-index: 40;
+}
+
+.nova-launcher-search {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.nova-launcher-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.nova-launcher-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 10px;
+  cursor: pointer;
+}
+
+.nova-launcher-item:hover,
+.nova-launcher-item:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nova-launcher-item .item-icon {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--accent);
+}
+
+.nova-launcher-item .item-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nova-launcher-item .item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nova-launcher-item .item-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.nova-launcher-item .item-description {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.nova-launcher-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* --------------------------------------------------------- notifications */
+
+.nova-toast-region {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, calc(100vw - 24px));
+  z-index: 45;
+}
+
+.nova-toast {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+}
+
+.nova-toast[data-level='warn'] {
+  border-left-color: var(--warn);
+}
+
+.nova-toast[data-level='error'] {
+  border-left-color: var(--danger);
+}
+
+.nova-toast h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.nova-toast p {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.nova-toast-dismiss {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  float: right;
+}
+
+.nova-notif-panel {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.25);
+  z-index: 46;
+}
+
+.nova-notif-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nova-notif-header h3 {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+}
+
+.nova-notif-clear,
+.nova-notif-close {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nova-notif-clear:hover,
+.nova-notif-close:hover {
+  background: var(--accent-soft);
+}
+
+.nova-notif-list {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nova-notif-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  font-size: 12px;
+}
+
+.nova-notif-list li[data-level='warn'] {
+  border-color: var(--warn);
+}
+
+.nova-notif-list li[data-level='error'] {
+  border-color: var(--danger);
+}
+
+.nova-notif-list .item-title {
+  font-weight: 600;
+}
+
+.nova-notif-list .item-message {
+  color: var(--ink-soft);
+  flex: 1;
+}
+
+.nova-notif-list .item-time {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.nova-notif-empty {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* ---------------------------------------------------------- context menu */
+
+.nova-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+  padding: 6px;
+}
+
+.nova-menu-item {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  padding: 7px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nova-menu-item:hover,
+.nova-menu-item:focus-visible {
+  background: var(--accent-soft);
+}
+
+.nova-menu-item[disabled] {
+  color: var(--ink-soft);
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------- dialogs */
+
+.nova-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.nova-dialog-card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.3);
+}
+
+.nova-dialog-title {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.nova-dialog-message {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.nova-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.nova-dialog-actions button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nova-dialog-actions button:hover {
+  background: var(--accent-soft);
+}
+
+.nova-dialog-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.nova-dialog-primary:hover {
+  filter: brightness(1.08);
+}
+
+/* --------------------------------------------------------- focus + motion */
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nova-window,
+.nova-toast,
+.nova-snap-preview {
+  transition: box-shadow 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-window,
+  .nova-toast,
+  .nova-snap-preview {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------- narrow screens: full-screen */
+
+@media (max-width: 1023px) {
+  .nova-window {
+    position: fixed !important;
+    inset: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    border-radius: 0;
+    border-width: 0 0 1px 0;
+  }
+
+  .nova-desktop-icons {
+    display: none;
+  }
+}

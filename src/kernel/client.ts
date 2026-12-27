@@ -15,6 +15,11 @@ export interface ClientHandlers {
   onSignal?: (signal: 'SIGTERM' | 'SIGKILL') => void;
   /** Asynchronous kernel push (fs changes, etc.). */
   onPush?: (topic: string, payload: unknown) => void;
+  /**
+   * Application traffic from the main-thread UI glue (`kind: 'app'`, topic
+   * 'ui' pushes): user input, window geometry, focus changes.
+   */
+  onHost?: (payload: unknown) => void;
   /** Kernel-initiated syscall (liveness ping). Return value is the reply. */
   onKernelCall?: (method: string, params: Record<string, unknown>) => Promise<unknown> | unknown;
 }
@@ -67,7 +72,13 @@ export function createClient(): SyscallClient {
         return;
       }
       case 'push': {
-        handlers.onPush?.(message.topic, message.payload);
+        if (message.topic === 'ui') {
+          // UI glue traffic is routed to the app's host handler; everything
+          // else (fs/proc) goes to the generic push handler.
+          handlers.onHost?.(message.payload);
+        } else {
+          handlers.onPush?.(message.topic, message.payload);
+        }
         return;
       }
       case 'syscall': {
@@ -75,9 +86,10 @@ export function createClient(): SyscallClient {
         void answerKernelCall(message.id, message.method, message.params);
         return;
       }
-      case 'ready':
       case 'app':
-        // Worker-originated kinds never come back from the kernel.
+        // Worker-originated; the kernel only forwards these outward.
+        return;
+      case 'ready':
         return;
     }
   }

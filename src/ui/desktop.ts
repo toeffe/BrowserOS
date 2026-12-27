@@ -1,0 +1,527 @@
+// The desktop shell. This is the orchestrator that composes the window
+// manager, taskbar, launcher, notification center, context menu, dialogs,
+// appearance and layout persistence into one coherent surface. Everything
+// here runs on the main thread; apps live in workers and only ever reach the
+// shell through syscalls (ui.confirm / ui.open) or `app` messages routed by
+// the kernel.
+//
+// Responsibilities:
+// - Launch apps (launcher, desktop icons, ui.open, layout restore) and own
+//   one AppWindow per process, with z-order and a focus stack.
+// - Alt-Tab (Ctrl+` as the guaranteed fallback) cycles visible windows.
+// - Keyboard Escape priority: context menu > launcher > notification panel.
+// - Reflect process lifecycle (start/exit/hang/resume) on the taskbar and
+//   in the window set; hang state drives close-button signal choice.
+// - Restore the saved window layout on boot; persist it (debounced, plus a
+//   pagehide flush) so the scene survives a reload.
+// - Render `notify:posted` bus events as toasts via the notification center.
+
+import type { EventBus } from '../kernel/bus';
+import type { Kernel } from '../kernel/kernel';
+import type { UiService } from '../services/ui';
+import type { AppManifest } from '../kernel/syscalls';
+import type { WindowRect, WindowBounds, WindowHooks } from './window';
+import type { MenuItem } from './menu';
+import { getManifest, listManifests } from '../apps/registry';
+import { AppWindow } from './window';
+import { ContextMenu } from './menu';
+import { DialogHost } from './dialog';
+import { Taskbar } from './taskbar';
+import { Launcher } from './launcher';
+import { NotificationCenter } from './notifications';
+import type { AppearanceManager } from './appearance';
+import { WALLPAPERS } from './appearance';
+import type { LayoutStore, LayoutEntry } from './layout';
+
+/**
+ * Main-thread UI glue for one app process. The worker sends `app` messages;
+ * the kernel routes them here by pid. Glue renders into the window body and
+ * answers user input by pushing back through the kernel (phase 4+).
+ */
+export interface AppGlue {
+  handle(payload: unknown): void;
+}
+
+export interface DesktopOptions {
+  /** The #root element; the desktop builds its whole surface inside it. */
+  root: HTMLElement;
+  bus: EventBus;
+  kernel: Kernel;
+  appearance: AppearanceManager;
+  layout: LayoutStore;
+  /** The ui service; the desktop binds confirm/open implementations. */
+  ui: UiService;
+}
+
+interface OpenWindow {
+  pid: number;
+  manifest: AppManifest;
+  window: AppWindow;
+  glue: AppGlue | undefined;
+  /** Mirror of the kernel's hung state, for close-button signal choice. */
+  hung: boolean;
+}
+
+/** Cascade offset so stacked windows never fully overlap. */
+const CASCADE_STEP = 28;
+const CASCADE_COLS = 6;
+const DEFAULT_W = 560;
+const DEFAULT_H = 400;
+/** Floor for the usable desktop area, even with a huge taskbar. */
+const MIN_AREA_HEIGHT = 240;
+
+export class Desktop {
+  private readonly root: HTMLElement;
+  private readonly bus: EventBus;
+  private readonly kernel: Kernel;
+  private readonly appearance: AppearanceManager;
+  private readonly layout: LayoutStore;
+  private readonly ui: UiService;
+
+  private readonly windows = new Map<number, OpenWindow>();
+  /** Most-recently-focused pids first; the last entry is the focused window. */
+  private readonly focusStack: number[] = [];
+
+  private wallpaper!: HTMLElement;
+  private layer!: HTMLElement;
+  private iconsHost!: HTMLElement;
+  private snapPreview!: HTMLElement;
+  private taskbarBar!: HTMLElement;
+  private taskbar!: Taskbar;
+  private launcher!: Launcher;
+  private notifications!: NotificationCenter;
+  private menu!: ContextMenu;
+  private dialog!: DialogHost;
+
+  private unsubscribers: (() => void)[] = [];
+  private unrouteApp: (() => void) | undefined;
+  private keyListener: ((event: KeyboardEvent) => void) | undefined;
+  private pagehideListener: (() => void) | undefined;
+
+  constructor(options: DesktopOptions) {
+    this.root = options.root;
+    this.bus = options.bus;
+    this.kernel = options.kernel;
+    this.appearance = options.appearance;
+    this.layout = options.layout;
+    this.ui = options.ui;
+  }
+
+  /** Build the surface, wire every listener, restore the layout, start. */
+  async mount(): Promise<void> {
+    const surface = document.createElement('div');
+    surface.className = 'nova-desktop';
+    this.root.replaceChildren(surface);
+
+    this.wallpaper = document.createElement('div');
+    this.wallpaper.className = 'nova-wallpaper';
+
+    this.layer = document.createElement('div');
+    this.layer.className = 'nova-window-layer';
+
+    this.iconsHost = document.createElement('div');
+    this.iconsHost.className = 'nova-desktop-icons';
+    this.iconsHost.setAttribute('role', 'list');
+    this.iconsHost.setAttribute('aria-label', 'Desktop apps');
+
+    this.snapPreview = document.createElement('div');
+    this.snapPreview.className = 'nova-snap-preview';
+    this.snapPreview.hidden = true;
+
+    this.wallpaper.append(this.iconsHost, this.layer, this.snapPreview);
+    surface.append(this.wallpaper);
+
+    // ---------------------------------------------------------------- chrome
+    this.taskbar = new Taskbar({
+      onLauncherToggle: () => this.launcher.toggle(),
+      onAppClick: (pid) => this.focusFromTaskbar(pid),
+      onCycleTheme: () => this.appearance.cycleTheme(),
+    });
+    this.taskbar.mount(this.root);
+    this.taskbarBar = this.root.querySelector<HTMLElement>('footer.nova-taskbar') as HTMLElement;
+
+    this.notifications = new NotificationCenter({
+      bellHost: this.taskbar.getRightSlot() as HTMLElement,
+      overlayHost: this.wallpaper,
+    });
+    this.notifications.mount();
+
+    const launcherButton = this.taskbar.getLauncherButton();
+    this.launcher =
+      launcherButton === undefined
+        ? new Launcher({ apps: listManifests(), onLaunch: (id) => this.launch(id) })
+        : new Launcher({
+            apps: listManifests(),
+            onLaunch: (id) => this.launch(id),
+            launcherButton,
+          });
+    this.launcher.mount(this.wallpaper);
+
+    this.menu = new ContextMenu({ root: this.wallpaper });
+    this.dialog = new DialogHost();
+
+    // Sync the theme button's label with the persisted mode.
+    const themeButton = this.root.querySelector<HTMLButtonElement>('.nova-theme-button');
+    if (themeButton !== null) {
+      const label = `Theme: ${this.appearance.themeMode()}`;
+      themeButton.setAttribute('aria-label', label);
+      themeButton.setAttribute('title', label);
+    }
+
+    // ------------------------------------------------------------ services
+    this.ui.attach({
+      confirm: (spec) => this.dialog.confirm(spec),
+      open: (appId) => {
+        this.launch(appId);
+      },
+    });
+
+    // --------------------------------------------------------- bus wiring
+    this.unsubscribers.push(
+      this.bus.subscribe('notify:posted', (notification) => this.notifications.post(notification)),
+      this.bus.subscribe('process:started', () => this.updateTaskbar()),
+      this.bus.subscribe('process:exited', (event) => {
+        this.removeWindow(event.pid);
+        this.updateTaskbar();
+      }),
+      this.bus.subscribe('process:hung', (event) => {
+        const open = this.windows.get(event.pid);
+        if (open !== undefined) open.hung = true;
+        this.updateTaskbar();
+      }),
+      this.bus.subscribe('process:resumed', (event) => {
+        const open = this.windows.get(event.pid);
+        if (open !== undefined) open.hung = false;
+        this.updateTaskbar();
+      }),
+    );
+
+    // Route `app` messages from workers to the owning window's glue. The
+    // kernel already isolates each listener; we only look up the window.
+    this.unrouteApp = this.kernel.onAppMessage((pid, payload) => {
+      const open = this.windows.get(pid);
+      open?.glue?.handle(payload);
+    });
+
+    // ------------------------------------------------ appearance + layout
+    const applyWallpaper = (): void => {
+      const preset = WALLPAPERS.find((entry) => entry.id === this.appearance.wallpaperId());
+      this.wallpaper.style.background = preset?.css ?? 'var(--bg)';
+    };
+    this.unsubscribers.push(this.appearance.subscribe(applyWallpaper));
+    applyWallpaper();
+
+    // -------------------------------------------------- desktop surface UX
+    // Double-click on empty desktop opens the launcher.
+    this.layer.addEventListener('dblclick', (event) => {
+      if (event.target === this.layer) this.launcher.toggle();
+    });
+    // Right-click on empty desktop: a context menu of working actions.
+    this.layer.addEventListener('contextmenu', (event) => {
+      if (event.target !== this.layer) return;
+      event.preventDefault();
+      this.menu.openAt(event.clientX, event.clientY, this.surfaceMenuItems());
+    });
+    // Desktop icons: one button per installed app.
+    for (const manifest of listManifests()) {
+      const icon = document.createElement('button');
+      icon.type = 'button';
+      icon.className = 'nova-desktop-icon';
+      icon.setAttribute('role', 'listitem');
+      const glyph = document.createElement('span');
+      glyph.className = 'icon-glyph';
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.innerHTML = manifest.icon;
+      const label = document.createElement('span');
+      label.className = 'icon-label';
+      label.textContent = manifest.name;
+      icon.append(glyph, label);
+      icon.addEventListener('click', () => this.launch(manifest.id));
+      icon.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        this.menu.openAt(event.clientX, event.clientY, [
+          { label: 'Open', action: () => this.launch(manifest.id) },
+          {
+            label: 'Details',
+            action: () =>
+              this.dialog.info(
+                manifest.name,
+                `${manifest.description}\n\nPermissions: ${
+                  manifest.permissions.length === 0
+                    ? 'none'
+                    : manifest.permissions.join(', ')
+                }`,
+              ),
+          },
+        ] satisfies readonly MenuItem[]);
+      });
+      this.iconsHost.append(icon);
+    }
+
+    // ------------------------------------------------------- window events
+    window.addEventListener('resize', () => {
+      // Re-clamp every window into the (possibly smaller) desktop area.
+      for (const open of this.windows.values()) {
+        open.window.setRect(open.window.getRect());
+      }
+      this.snapPreview.hidden = true;
+      this.scheduleLayout();
+    });
+
+    // Escape priority: menu > launcher > notification panel. Dialogs and the
+    // menu own their own Escape handling when focus is inside them; this is
+    // the catch-all for focus anywhere else.
+    this.keyListener = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (this.menu.isOpen) {
+          this.menu.close();
+          return;
+        }
+        if (this.launcher.isOpen()) {
+          this.launcher.close();
+          return;
+        }
+        if (this.notifications.isOpen()) {
+          this.notifications.closePanel();
+          return;
+        }
+        return;
+      }
+      // Alt-Tab is swallowed by some OS/browser combos; Ctrl+` is the
+      // guaranteed fallback. Both switch to the most recent other window.
+      if ((event.altKey && event.key === 'Tab') || (event.ctrlKey && event.key === '`')) {
+        event.preventDefault();
+        this.cycleFocus();
+      }
+    };
+    document.addEventListener('keydown', this.keyListener);
+
+    // pagehide is the last chance to persist the scene.
+    this.pagehideListener = () => {
+      void this.layout.saveNow(this.layoutEntries());
+    };
+    window.addEventListener('pagehide', this.pagehideListener);
+
+    // ------------------------------------------------------ boot: restore
+    const saved = await this.layout.load();
+    await this.restoreLayout(saved);
+
+    this.kernel.start();
+  }
+
+  /** Register UI glue for a running process (phase 4+ apps). */
+  registerGlue(pid: number, glue: AppGlue): void {
+    const open = this.windows.get(pid);
+    if (open === undefined) return;
+    open.glue = glue;
+  }
+
+  /** The window for a pid, if one is open (glue and taskbar lookups). */
+  getWindow(pid: number): AppWindow | undefined {
+    return this.windows.get(pid)?.window;
+  }
+
+  /**
+   * Launch an installed app and open its window. Returns the pid. Throws on
+   * unknown app ids or a failed worker boot (the ui.open syscall surfaces
+   * the error to the calling process).
+   */
+  launch(appId: string): number {
+    const manifest = getManifest(appId);
+    if (manifest === undefined) throw new Error(`no app is installed with id "${appId}"`);
+    const offset = this.windows.size % CASCADE_COLS;
+    const rect: WindowRect = {
+      x: 64 + offset * CASCADE_STEP,
+      y: 48 + offset * CASCADE_STEP,
+      w: DEFAULT_W,
+      h: DEFAULT_H,
+    };
+    const pid = this.kernel.spawn(manifest);
+    const win = new AppWindow(pid, manifest, rect, this.hooksFor(pid), () => this.bounds());
+    const open: OpenWindow = { pid, manifest, window: win, glue: undefined, hung: false };
+    this.layer.append(win.element);
+    this.windows.set(pid, open);
+    this.focusStack.push(pid);
+    this.updateTaskbar();
+    this.scheduleLayout();
+    return pid;
+  }
+
+  private hooksFor(pid: number): WindowHooks {
+    return {
+      onFocus: () => this.touchFocus(pid),
+      onClose: () => this.closeProcess(pid),
+      onStateChanged: () => this.scheduleLayout(),
+      onSnapPreview: (rect: WindowRect | null) => {
+        if (rect === null) {
+          this.snapPreview.hidden = true;
+          return;
+        }
+        this.snapPreview.style.left = `${String(rect.x)}px`;
+        this.snapPreview.style.top = `${String(rect.y)}px`;
+        this.snapPreview.style.width = `${String(rect.w)}px`;
+        this.snapPreview.style.height = `${String(rect.h)}px`;
+        this.snapPreview.hidden = false;
+      },
+    };
+  }
+
+  private bounds(): WindowBounds {
+    const barHeight = this.taskbarBar.getBoundingClientRect().height;
+    return {
+      left: 0,
+      top: 0,
+      width: window.innerWidth,
+      height: Math.max(MIN_AREA_HEIGHT, window.innerHeight - barHeight),
+    };
+  }
+
+  /** Bring a window to front and make it the focused one. */
+  private touchFocus(pid: number): void {
+    const open = this.windows.get(pid);
+    if (open === undefined) return;
+    const index = this.focusStack.indexOf(pid);
+    if (index !== -1) this.focusStack.splice(index, 1);
+    this.focusStack.push(pid);
+    // Re-append: later siblings paint on top, which is our z-order.
+    this.layer.append(open.window.element);
+    this.updateTaskbar();
+  }
+
+  private focusFromTaskbar(pid: number): void {
+    const open = this.windows.get(pid);
+    if (open === undefined) return;
+    if (open.window.isMinimized()) open.window.restore();
+    this.touchFocus(pid);
+    open.window.element.focus({ preventScroll: true });
+  }
+
+  /** Switch to the most recently focused *other* window (Alt-Tab). */
+  private cycleFocus(): void {
+    const visible = this.focusStack.filter((pid) => this.windows.has(pid));
+    if (visible.length < 2) return;
+    const target = visible[visible.length - 2] as number;
+    const open = this.windows.get(target);
+    if (open === undefined) return;
+    if (open.window.isMinimized()) open.window.restore();
+    this.touchFocus(target);
+    open.window.element.focus({ preventScroll: true });
+  }
+
+  /**
+   * Close request from the window's close button. Hung apps get SIGKILL
+   * (they cannot answer SIGTERM); everyone else gets the cooperative path.
+   * The window itself disappears when the process:exited event lands.
+   */
+  private closeProcess(pid: number): void {
+    const open = this.windows.get(pid);
+    if (open === undefined) return;
+    try {
+      this.kernel.kill(pid, open.hung ? 'SIGKILL' : 'SIGTERM');
+    } catch (error) {
+      console.error(`failed to signal pid ${String(pid)}`, error);
+    }
+  }
+
+  private removeWindow(pid: number): void {
+    const open = this.windows.get(pid);
+    if (open === undefined) return;
+    open.window.detach();
+    this.windows.delete(pid);
+    const index = this.focusStack.indexOf(pid);
+    if (index !== -1) this.focusStack.splice(index, 1);
+    this.scheduleLayout();
+  }
+
+  // ------------------------------------------------------------- taskbar
+
+  private updateTaskbar(): void {
+    const entries = [...this.windows.values()].map((open) => ({
+      pid: open.pid,
+      appId: open.manifest.id,
+      name: open.manifest.name,
+      icon: open.manifest.icon,
+      focused: this.focusStack[this.focusStack.length - 1] === open.pid,
+      minimized: open.window.isMinimized(),
+      hung: open.hung,
+    }));
+    entries.sort((a, b) => a.pid - b.pid);
+    this.taskbar.setRunning(entries);
+  }
+
+  // --------------------------------------------------------------- layout
+
+  private layoutEntries(): LayoutEntry[] {
+    return [...this.windows.values()].map((open) => ({
+      appId: open.manifest.id,
+      rect:
+        open.window.isMaximized() && open.window.preMaximizeRect() !== undefined
+          ? (open.window.preMaximizeRect() as WindowRect)
+          : open.window.getRect(),
+      minimized: open.window.isMinimized(),
+      maximized: open.window.isMaximized(),
+    }));
+  }
+
+  private scheduleLayout(): void {
+    this.layout.scheduleSave(this.layoutEntries());
+  }
+
+  /** Relaunch everything from a saved scene; bad entries never block boot. */
+  private async restoreLayout(entries: readonly LayoutEntry[]): Promise<void> {
+    for (const entry of entries) {
+      if (getManifest(entry.appId) === undefined) continue;
+      try {
+        const pid = this.launch(entry.appId);
+        const open = this.windows.get(pid);
+        if (open === undefined) continue;
+        open.window.setRect(entry.rect);
+        if (entry.maximized) open.window.toggleMaximize();
+        if (entry.minimized) open.window.toggleMinimize();
+      } catch (error) {
+        console.error(`failed to restore app "${entry.appId}"`, error);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------- context menu
+
+  private surfaceMenuItems(): MenuItem[] {
+    const items: MenuItem[] = [
+      { label: 'Open app launcher', action: () => this.launcher.toggle() },
+      { label: 'Notification history', action: () => this.notifications.togglePanel() },
+      { label: 'Cycle theme', action: () => this.appearance.cycleTheme() },
+    ];
+    for (const preset of WALLPAPERS) {
+      items.push({
+        label: `Wallpaper: ${preset.name}`,
+        disabled: preset.id === this.appearance.wallpaperId(),
+        action: () => this.appearance.setWallpaper(preset.id),
+      });
+    }
+    return items;
+  }
+
+  /** Tear everything down (tests and hot-reload safety). */
+  destroy(): void {
+    for (const unsubscribe of this.unsubscribers) unsubscribe();
+    this.unsubscribers = [];
+    this.unrouteApp?.();
+    this.unrouteApp = undefined;
+    if (this.keyListener !== undefined) {
+      document.removeEventListener('keydown', this.keyListener);
+      this.keyListener = undefined;
+    }
+    if (this.pagehideListener !== undefined) {
+      window.removeEventListener('pagehide', this.pagehideListener);
+      this.pagehideListener = undefined;
+    }
+    this.taskbar.destroy();
+    this.notifications.destroy();
+    this.menu.close();
+    for (const open of this.windows.values()) open.window.detach();
+    this.windows.clear();
+    this.focusStack.length = 0;
+    this.root.replaceChildren();
+  }
+}

@@ -74,6 +74,7 @@ export class Kernel {
   private readonly killGraceMs: number;
   private readonly gateway: Gateway;
   private readonly processes = new Map<number, ProcessRecord>();
+  private readonly appListeners = new Set<(pid: number, payload: unknown) => void>();
   private nextPid = 1;
   private nextPingId = -1;
   private livenessTimer: number | undefined;
@@ -195,6 +196,19 @@ export class Kernel {
     const record = this.processes.get(pid);
     if (record === undefined || record.state === 'exited') return;
     record.handle.port.postMessage({ kind: 'push', topic, payload });
+  }
+
+  /**
+   * Register a listener for `app` messages — the app-specific traffic a
+   * worker sends its main-thread UI glue (render trees, input acknowledgements).
+   * The kernel does not interpret payloads; it only routes them by pid.
+   * Returns an unsubscribe function.
+   */
+  onAppMessage(listener: (pid: number, payload: unknown) => void): () => void {
+    this.appListeners.add(listener);
+    return () => {
+      this.appListeners.delete(listener);
+    };
   }
 
   /** The process table, oldest first. Exited processes stay for inspection. */
@@ -324,9 +338,20 @@ export class Kernel {
       case 'init':
       case 'signal':
       case 'push':
-      case 'app':
         // Worker-originated kinds the kernel does not expect; ignore.
         return;
+      case 'app': {
+        // App-specific traffic for the main-thread UI glue. The kernel is a
+        // dumb router here: one broken listener must not starve the others.
+        for (const listener of [...this.appListeners]) {
+          try {
+            listener(record.pid, message.payload);
+          } catch (error) {
+            console.error(`app message listener for pid ${String(record.pid)} failed`, error);
+          }
+        }
+        return;
+      }
     }
   }
 

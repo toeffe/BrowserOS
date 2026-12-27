@@ -109,6 +109,20 @@ export class FsService implements SystemService {
     this.quotaBytes = options.quotaBytes ?? DEFAULT_QUOTA_BYTES;
   }
 
+  /**
+   * Drop the in-memory tree, any in-flight load, and all watches. Used after
+   * a full store reset (Settings' "reset everything"): the next access
+   * reloads from the store, and because the seed flag was wiped with it,
+   * the tree re-seeds. Watches die with their processes anyway; clearing
+   * them here just avoids pushing events for dead registrations.
+   */
+  reset(): void {
+    this.tree = undefined;
+    this.loading = undefined;
+    this.watches.clear();
+    this.nextWatchId = 1;
+  }
+
   // ------------------------------------------------------------ lifecycle
 
   private async ensureLoaded(): Promise<FileTree> {
