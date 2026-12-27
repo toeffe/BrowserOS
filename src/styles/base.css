@@ -1,0 +1,141 @@
+/* NovaOS base layer. Phase 1 keeps this deliberately small: theme variables
+   and the kernel-console styling. The full design system lands with the
+   window manager and shell. */
+
+:root {
+  --bg: #f4f2ee;
+  --surface: #ffffff;
+  --surface-alt: #ece9e3;
+  --ink: #1d1c1a;
+  --ink-soft: #5d5a54;
+  --accent: #2f6f5e;
+  --accent-soft: #dcefe9;
+  --danger: #a63d2f;
+  --warn: #9a6b1f;
+  --border: #d8d4cc;
+  --mono: 'Cascadia Mono', 'Consolas', 'Menlo', monospace;
+  --sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161513;
+    --surface: #201f1c;
+    --surface-alt: #2a2823;
+    --ink: #e8e6e1;
+    --ink-soft: #a4a09a;
+    --accent: #58b8a0;
+    --accent-soft: #1e3a33;
+    --danger: #e0705c;
+    --warn: #d9a94e;
+    --border: #3a3833;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+}
+
+.console-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+}
+
+.console-header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+}
+
+.console-header .tag {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.console-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+}
+
+.console-section h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.boot-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+
+.boot-log li {
+  padding: 0.15rem 0;
+  color: var(--ink-soft);
+}
+
+.boot-log li .time {
+  color: var(--accent);
+  margin-right: 0.5rem;
+}
+
+.proc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+
+.proc-table th,
+.proc-table td {
+  text-align: left;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.proc-table th {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.proc-table td.state-hung {
+  color: var(--danger);
+}
+
+.proc-table td.state-exited {
+  color: var(--ink-soft);
+}
+
+.proc-table td.state-running {
+  color: var(--accent);
+}
+
+.proc-empty {
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}

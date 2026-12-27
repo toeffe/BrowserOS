@@ -1,0 +1,262 @@
+// Gateway dispatch tests: unknown methods, permission gates, service routing,
+// error translation, the in-flight deadline, and the kernel facade wiring.
+
+import { describe, expect, it } from 'vitest';
+import { SyscallError } from './errors';
+import { Gateway, type CallContext, type KernelFacade } from './gateway';
+import type { Capability } from './syscalls';
+import type { KernelServices, SystemService } from './services';
+
+import type { AppManifest } from './syscalls';
+
+type Manifest = AppManifest;
+
+const ALL_CAPS: Capability[] = [
+  'fs.read',
+  'fs.write',
+  'fs.delete',
+  'proc.view',
+  'proc.control',
+  'proc.spawn',
+  'notify',
+  'storage',
+  'storage.admin',
+  'ui.dialog',
+  'ui.launch',
+];
+
+function manifestWith(permissions: Capability[], id = 'test-app'): Manifest {
+  return { id, name: 'Test', icon: '', description: '', keywords: [], permissions };
+}
+
+function context(permissions: Capability[] = ALL_CAPS): CallContext {
+  return { pid: 7, manifest: manifestWith(permissions) };
+}
+
+interface FakeService extends SystemService {
+  calls: Array<{ method: string; params: Record<string, unknown> }>;
+}
+
+function fakeService(handler?: (method: string, params: Record<string, unknown>) => Promise<unknown>): FakeService {
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  return {
+    calls,
+    handle(method: string, params: Record<string, unknown>): Promise<unknown> {
+      calls.push({ method, params });
+      return handler ? handler(method, params) : Promise.resolve({ echo: { method, params } });
+    },
+  };
+}
+
+interface RecordedFacade extends KernelFacade {
+  calls: string[];
+}
+
+function fakeFacade(): RecordedFacade {
+  const calls: string[] = [];
+  return {
+    calls,
+    me(ctx: CallContext): unknown {
+      calls.push('me');
+      return { pid: ctx.pid, owner: 'user', permissions: ctx.manifest.permissions };
+    },
+    ps(): unknown {
+      calls.push('ps');
+      return [{ pid: 7, name: 'Test', owner: 'user', state: 'running', startedAt: 0, permissions: [] }];
+    },
+    kill(pid: number, signal: string): unknown {
+      calls.push('kill');
+      return { ok: true, pid, signal };
+    },
+    spawn(appId: string): unknown {
+      calls.push('spawn');
+      return { pid: 42, appId };
+    },
+    exit(ctx: CallContext, code: number): unknown {
+      calls.push('exit');
+      return { ok: true, code, pid: ctx.pid };
+    },
+    ping(): unknown {
+      calls.push('ping');
+      return { ok: true };
+    },
+  };
+}
+
+function makeGateway(options: {
+  services?: Partial<Record<'fs' | 'notify' | 'storage' | 'ui', FakeService>>;
+  facade?: RecordedFacade;
+  deadlineMs?: number;
+}): Gateway {
+  const facade = options.facade ?? fakeFacade();
+  const services: KernelServices = {};
+  const fs = options.services?.['fs'];
+  if (fs !== undefined) services.fs = fs;
+  const notify = options.services?.['notify'];
+  if (notify !== undefined) services.notify = notify;
+  const storage = options.services?.['storage'];
+  if (storage !== undefined) services.storage = storage;
+  const ui = options.services?.['ui'];
+  if (ui !== undefined) services.ui = ui;
+  return new Gateway({
+    services,
+    facade,
+    ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
+  });
+}
+
+describe('gateway dispatch', () => {
+  it('rejects unknown methods with EINVAL', async () => {
+    const gateway = makeGateway({});
+    const outcome = await gateway.call(context(), 1, 'fs.definitelyNot', {});
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error.code).toBe('EINVAL');
+  });
+
+  it('refuses calls the manifest is not allowed to make, before touching any service', async () => {
+    const fs = fakeService();
+    const gateway = makeGateway({ services: { fs } });
+    const outcome = await gateway.call(context(['proc.view']), 2, 'fs.read', { path: '/etc/passwd' });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe('EPERM');
+      expect(outcome.error.message).toContain('fs.read');
+    }
+    expect(fs.calls).toHaveLength(0); // the service was never reached
+  });
+
+  it('answers ENOSYS when the domain has no mounted service', async () => {
+    const gateway = makeGateway({}); // no services at all
+    const outcome = await gateway.call(context(), 3, 'fs.stat', { path: '/' });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error.code).toBe('ENOSYS');
+  });
+
+  it('routes to the mounted service and returns its value', async () => {
+    const fs = fakeService(async () => ({ data: new Uint8Array([1, 2, 3]), meta: { type: 'file', size: 3, mtime: 0, mode: '644', owner: 'user' } }));
+    const gateway = makeGateway({ services: { fs } });
+    const outcome = await gateway.call(context(), 4, 'fs.read', { path: '/note.txt' });
+    expect(outcome.ok).toBe(true);
+    expect(fs.calls).toHaveLength(1);
+    expect(fs.calls[0]?.method).toBe('fs.read');
+  });
+
+  it('translates SyscallError from a service into the failure outcome', async () => {
+    const fs = fakeService(async () => {
+      throw new SyscallError('ENOENT', 'no such file: /missing.txt');
+    });
+    const gateway = makeGateway({ services: { fs } });
+    const outcome = await gateway.call(context(), 5, 'fs.read', { path: '/missing.txt' });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error.code).toBe('ENOENT');
+  });
+
+  it('translates generic service errors into EIO', async () => {
+    const fs = fakeService(async () => {
+      throw new Error('disk on fire');
+    });
+    const gateway = makeGateway({ services: { fs } });
+    const outcome = await gateway.call(context(), 6, 'fs.write', { path: '/x', data: new Uint8Array() });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error.code).toBe('EIO');
+  });
+
+  it('kills a wedged service at the deadline instead of hanging forever', async () => {
+    const fs = fakeService(() => new Promise<never>(() => {})); // never resolves
+    const gateway = makeGateway({ services: { fs }, deadlineMs: 40 });
+    const started = Date.now();
+    const outcome = await gateway.call(context(), 7, 'fs.read', { path: '/slow' });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe('EIO');
+      expect(outcome.error.message).toContain('deadline');
+    }
+    expect(Date.now() - started).toBeLessThan(2_000); // it did not hang
+    expect(gateway.pendingCalls()).toBe(0); // in-flight bookkeeping cleaned up
+  });
+
+  it('tracks in-flight calls while they run', async () => {
+    let release: (() => void) | undefined;
+    const fs = fakeService(() => new Promise<unknown>((resolve) => {
+      release = () => resolve({ done: true });
+    }));
+    const gateway = makeGateway({ services: { fs }, deadlineMs: 5_000 });
+    const pending = gateway.call(context(), 8, 'fs.read', { path: '/x' });
+    // Let the call start and park on the service.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(gateway.pendingCalls()).toBe(1);
+    release?.();
+    const outcome = await pending;
+    expect(outcome.ok).toBe(true);
+    expect(gateway.pendingCalls()).toBe(0);
+  });
+});
+
+describe('gateway kernel facade routing', () => {
+  it('proc.me returns the caller identity from the facade', async () => {
+    const facade = fakeFacade();
+    const gateway = makeGateway({ facade });
+    const outcome = await gateway.call({ pid: 7, manifest: manifestWith(ALL_CAPS) }, 9, 'proc.me', {});
+    expect(outcome.ok).toBe(true);
+    expect(facade.calls).toContain('me');
+  });
+
+  it('proc.ps routes to the facade', async () => {
+    const facade = fakeFacade();
+    const gateway = makeGateway({ services: {}, facade });
+    const outcome = await gateway.call(context(), 10, 'proc.ps', {});
+    expect(outcome.ok).toBe(true);
+    expect(facade.calls).toContain('ps');
+  });
+
+  it('proc.kill validates its parameters before reaching the facade', async () => {
+    const facade = fakeFacade();
+    const gateway = makeGateway({ facade });
+    const noPid = await gateway.call(context(), 11, 'proc.kill', {});
+    expect(noPid.ok).toBe(false);
+    if (!noPid.ok) expect(noPid.error.code).toBe('EINVAL');
+    const badSignal = await gateway.call(context(), 12, 'proc.kill', { pid: 3, signal: 'SIGHUP' });
+    expect(badSignal.ok).toBe(false);
+    if (!badSignal.ok) expect(badSignal.error.code).toBe('EINVAL');
+    const good = await gateway.call(context(), 13, 'proc.kill', { pid: 3, signal: 'SIGKILL' });
+    expect(good.ok).toBe(true);
+    expect(facade.calls).toContain('kill');
+  });
+
+  it('proc.spawn validates appId and routes to the facade', async () => {
+    const facade = fakeFacade();
+    const gateway = makeGateway({ facade });
+    const bad = await gateway.call(context(), 14, 'proc.spawn', { appId: 42 });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.code).toBe('EINVAL');
+    const good = await gateway.call(context(), 15, 'proc.spawn', { appId: 'terminal' });
+    expect(good.ok).toBe(true);
+    expect(facade.calls).toContain('spawn');
+  });
+
+  it('sys.exit passes the caller context and exit code to the facade', async () => {
+    const facade = fakeFacade();
+    const gateway = makeGateway({ facade });
+    const bad = await gateway.call(context(), 16, 'sys.exit', {});
+    expect(bad.ok).toBe(false);
+    const good = await gateway.call(context(), 17, 'sys.exit', { code: 0 });
+    expect(good.ok).toBe(true);
+    expect(facade.calls).toContain('exit');
+  });
+
+  it('sys.ping is answered by the facade', async () => {
+    const facade = fakeFacade();
+    const gateway = makeGateway({ facade });
+    const outcome = await gateway.call(context(), 18, 'sys.ping', {});
+    expect(outcome.ok).toBe(true);
+    expect(facade.calls).toContain('ping');
+  });
+
+  it('proc.* and sys.* need no service mounted', async () => {
+    const gateway = makeGateway({ services: {}, facade: fakeFacade() });
+    const me = await gateway.call(context(), 19, 'proc.me', {});
+    expect(me.ok).toBe(true);
+    const ping = await gateway.call(context(), 20, 'sys.ping', {});
+    expect(ping.ok).toBe(true);
+  });
+});
