@@ -83,6 +83,9 @@ html[data-theme='dark'] {
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.1);
   overflow: hidden;
   pointer-events: auto;
+  /* Each window is its own stacking context: an app's internal z-index (a
+     sticky header, say) can never paint over a neighbouring window. */
+  isolation: isolate;
 }
 
 .nova-window[data-maximized='true'] {
