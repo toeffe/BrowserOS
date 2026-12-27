@@ -16,6 +16,13 @@ html[data-theme='light'] {
   --danger: #a63d2f;
   --warn: #9a6b1f;
   --border: #d8d4cc;
+
+  --chrome: #f6f4f0;
+  --chrome-edge: #d8d4cc;
+  --chrome-ink: #1d1c1a;
+  --chrome-ink-soft: #5d5a54;
+  --chrome-hover: rgb(0 0 0 / 0.06);
+  --chrome-active: rgb(0 0 0 / 0.1);
 }
 
 html[data-theme='dark'] {
@@ -29,6 +36,13 @@ html[data-theme='dark'] {
   --danger: #e0705c;
   --warn: #d9a94e;
   --border: #3a3833;
+
+  --chrome: #23262e;
+  --chrome-edge: #14161c;
+  --chrome-ink: #e8ecf3;
+  --chrome-ink-soft: #9aa4b2;
+  --chrome-hover: rgb(255 255 255 / 0.09);
+  --chrome-active: rgb(255 255 255 / 0.12);
 }
 
 /* --------------------------------------------------------------- structure */
@@ -289,10 +303,10 @@ html[data-theme='dark'] {
 
 /* ----------------------------------------------------------------- taskbar */
 
-/* The taskbar is chrome: a dark strip pinned to the bottom of the screen on
-   both themes, Windows 11 style — the start button and the running-app icons
-   are centered icon pills, and the tray (bell, theme, clock) sits on the
-   right. */
+/* The taskbar is chrome pinned to the bottom of the screen, Windows 11
+   style — and, like the rest of the desktop, it follows the theme: the
+   start button and the running-app icons are centered icon pills, and the
+   tray (bell, theme, clock) sits on the right. */
 
 .nova-taskbar {
   flex: none;
@@ -321,7 +335,7 @@ html[data-theme='dark'] {
 }
 
 .nova-taskbar button:hover {
-  background: rgb(255 255 255 / 0.09);
+  background: var(--chrome-hover);
 }
 
 /* The two equal spacers center the start+apps group and pin the tray right. */
@@ -377,7 +391,7 @@ html[data-theme='dark'] {
 /* The active app gets the brighter pill and the accent underline, the way
    Windows 11 marks the focused taskbar button. */
 .nova-taskbar-app.active {
-  background: rgb(255 255 255 / 0.12);
+  background: var(--chrome-active);
 }
 
 .nova-taskbar-app.active::after {
@@ -388,7 +402,7 @@ html[data-theme='dark'] {
   bottom: 3px;
   height: 2px;
   border-radius: 1px;
-  background: var(--accent-soft);
+  background: var(--accent);
 }
 
 .nova-taskbar-app.minimized {
@@ -437,8 +451,11 @@ html[data-theme='dark'] {
   color: var(--chrome-ink-soft);
 }
 
-/* Windows 11's tray clock stacks the time over the date, right-aligned. */
-.nova-clock {
+/* The tray clock stacks the time over the date, right-aligned, the way
+   Windows 11 does — and it is a button: clicking it opens the calendar
+   flyout. The .nova-taskbar prefix out-specifies the generic button rule
+   above, which would otherwise win on font-size and color. */
+.nova-taskbar .nova-clock {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -447,11 +464,86 @@ html[data-theme='dark'] {
   font-size: 12px;
   line-height: 1.25;
   color: var(--chrome-ink-soft);
-  padding: 0 2px;
+  padding: 4px 8px;
 }
 
 .nova-clock .nova-clock-date {
   font-size: 11px;
+}
+
+/* ---------------------------------------------------------------- calendar */
+
+/* Clicking the tray clock opens a month calendar right above the tray, the
+   way Windows 11 does: weekday headers over a Monday-first day grid, today
+   highlighted, prev/next buttons to walk the months. */
+.nova-calendar {
+  position: fixed;
+  bottom: 58px;
+  right: 12px;
+  width: min(280px, calc(100vw - 24px));
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.25);
+  z-index: 44;
+}
+
+.nova-calendar-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.nova-calendar-header h3 {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+  text-align: center;
+}
+
+.nova-calendar-nav {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nova-calendar-nav:hover {
+  background: var(--accent-soft);
+}
+
+.nova-calendar-weekdays,
+.nova-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.nova-calendar-weekday {
+  padding: 4px 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.nova-calendar-day {
+  padding: 6px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink);
+  border-radius: 6px;
+}
+
+.nova-calendar-day.today {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
 }
 
 /* ---------------------------------------------------------------- launcher */

@@ -16,12 +16,16 @@
   --mono: 'Cascadia Mono', 'Consolas', 'Menlo', monospace;
   --sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
 
-  /* The taskbar is chrome, not content: it stays dark on both themes, the
-     way desktop OS taskbars do. */
-  --chrome: #23262e;
-  --chrome-edge: #14161c;
-  --chrome-ink: #e8ecf3;
-  --chrome-ink-soft: #9aa4b2;
+  /* The taskbar is chrome, but like desktop OS taskbars it follows the
+     theme: light chrome in light mode, dark chrome in dark mode. The
+     hover/active overlays are theme-tinted too — white-on-dark overlays
+     are invisible on light chrome. */
+  --chrome: #f6f4f0;
+  --chrome-edge: #d8d4cc;
+  --chrome-ink: #1d1c1a;
+  --chrome-ink-soft: #5d5a54;
+  --chrome-hover: rgb(0 0 0 / 0.06);
+  --chrome-active: rgb(0 0 0 / 0.1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -36,6 +40,13 @@
     --danger: #e0705c;
     --warn: #d9a94e;
     --border: #3a3833;
+
+    --chrome: #23262e;
+    --chrome-edge: #14161c;
+    --chrome-ink: #e8ecf3;
+    --chrome-ink-soft: #9aa4b2;
+    --chrome-hover: rgb(255 255 255 / 0.09);
+    --chrome-active: rgb(255 255 255 / 0.12);
   }
 }
 

@@ -2,8 +2,9 @@
 // running app (focused/minimized/hung states are reflected) form a group
 // centered in the bar, while the tray on the right holds the notification
 // bell (inserted by the desktop), a theme-cycle button, and a live clock
-// that stacks the time over the date. Pure DOM; the desktop owns the state
-// and feeds `setRunning` whenever processes or focus change.
+// button that stacks the time over the date and opens the calendar flyout.
+// Pure DOM; the desktop owns the state and feeds `setRunning` whenever
+// processes or focus change.
 
 export interface RunningAppEntry {
   pid: number;
@@ -22,6 +23,8 @@ export interface TaskbarOptions {
   onAppClick(pid: number): void;
   /** Cycle the theme; returns the new mode for the button's label. */
   onCycleTheme(): string;
+  /** The tray clock button was pressed (toggle the calendar flyout). */
+  onCalendarToggle(): void;
 }
 
 const CLOCK_INTERVAL_MS = 1_000;
@@ -37,7 +40,7 @@ export class Taskbar {
   private rightSlot: HTMLElement | undefined;
   private launcherButton: HTMLButtonElement | undefined;
   private themeButton: HTMLButtonElement | undefined;
-  private clock: HTMLTimeElement | undefined;
+  private clock: HTMLButtonElement | undefined;
   private clockTimer: number | undefined;
 
   constructor(options: TaskbarOptions) {
@@ -91,8 +94,12 @@ export class Taskbar {
     });
 
     // The tray clock stacks the time over the date, the way Windows 11 does.
-    const clock = document.createElement('time');
+    // It is a button: clicking it toggles the calendar flyout (the desktop
+    // wires that up), so the tick also refreshes its tooltip.
+    const clock = document.createElement('button');
+    clock.type = 'button';
     clock.className = 'nova-clock';
+    clock.setAttribute('aria-label', 'Open the calendar');
     const timeLine = document.createElement('span');
     timeLine.className = 'nova-clock-time';
     const dateLine = document.createElement('span');
@@ -102,9 +109,10 @@ export class Taskbar {
       const now = new Date();
       timeLine.textContent = formatClock(now);
       dateLine.textContent = now.toLocaleDateString([], { month: '2-digit', day: '2-digit', year: 'numeric' });
-      clock.setAttribute('datetime', now.toISOString());
+      clock.setAttribute('title', `${String(timeLine.textContent)} ${String(dateLine.textContent)}`);
     };
     tick();
+    clock.addEventListener('click', () => this.options.onCalendarToggle());
     this.clockTimer = setInterval(tick, CLOCK_INTERVAL_MS);
 
     // The tray holds theme + clock; the desktop inserts the bell into the
@@ -128,6 +136,12 @@ export class Taskbar {
   /** Where the notification bell button gets inserted (before theme/clock). */
   getRightSlot(): HTMLElement | undefined {
     return this.rightSlot;
+  }
+
+  /** The tray clock button, so the calendar flyout can exclude it from
+      outside-click closes. */
+  getClockButton(): HTMLButtonElement | undefined {
+    return this.clock;
   }
 
   /** Rebuild the running-app buttons from the current process state. */

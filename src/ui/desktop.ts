@@ -9,7 +9,8 @@
 // - Launch apps (launcher, desktop icons, ui.open, layout restore) and own
 //   one AppWindow per process, with z-order and a focus stack.
 // - Alt-Tab (Ctrl+` as the guaranteed fallback) cycles visible windows.
-// - Keyboard Escape priority: context menu > launcher > notification panel.
+// - Keyboard Escape priority: context menu > launcher > notification panel
+//   > calendar flyout.
 // - Reflect process lifecycle (start/exit/hang/resume) on the taskbar and
 //   in the window set; hang state drives close-button signal choice.
 // - Restore the saved window layout on boot; persist it (debounced, plus a
@@ -29,6 +30,7 @@ import { DialogHost } from './dialog';
 import { Taskbar } from './taskbar';
 import { Launcher } from './launcher';
 import { NotificationCenter } from './notifications';
+import { CalendarFlyout } from './calendar';
 import type { AppearanceManager } from './appearance';
 import { WALLPAPERS } from './appearance';
 import type { LayoutStore, LayoutEntry } from './layout';
@@ -115,6 +117,7 @@ export class Desktop {
   private taskbar!: Taskbar;
   private launcher!: Launcher;
   private notifications!: NotificationCenter;
+  private calendar!: CalendarFlyout;
   private menu!: ContextMenu;
   private dialog!: DialogHost;
 
@@ -162,6 +165,7 @@ export class Desktop {
       onLauncherToggle: () => this.launcher.toggle(),
       onAppClick: (pid) => this.focusFromTaskbar(pid),
       onCycleTheme: () => this.appearance.cycleTheme(),
+      onCalendarToggle: () => this.calendar.toggle(),
     });
     // The bar is the last in-flow child of the fixed desktop column, so the
     // flex:1 wallpaper fills the screen above it and the bar pins to the
@@ -174,6 +178,15 @@ export class Desktop {
       overlayHost: this.wallpaper,
     });
     this.notifications.mount();
+
+    // The tray clock button opens the calendar flyout above the tray; the
+    // desktop owns the flyout and hands it the clock button so pointer
+    // events on the button itself don't count as "outside" and close it.
+    this.calendar = new CalendarFlyout({
+      overlayHost: this.wallpaper,
+      clockButton: this.taskbar.getClockButton(),
+    });
+    this.calendar.mount();
 
     const launcherButton = this.taskbar.getLauncherButton();
     this.launcher =
@@ -299,9 +312,9 @@ export class Desktop {
       this.scheduleLayout();
     });
 
-    // Escape priority: menu > launcher > notification panel. Dialogs and the
-    // menu own their own Escape handling when focus is inside them; this is
-    // the catch-all for focus anywhere else.
+    // Escape priority: menu > launcher > notification panel > calendar.
+    // Dialogs and the menu own their own Escape handling when focus is
+    // inside them; this is the catch-all for focus anywhere else.
     this.keyListener = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (this.menu.isOpen) {
@@ -314,6 +327,10 @@ export class Desktop {
         }
         if (this.notifications.isOpen()) {
           this.notifications.closePanel();
+          return;
+        }
+        if (this.calendar.isOpen()) {
+          this.calendar.close();
           return;
         }
         return;
@@ -579,6 +596,7 @@ export class Desktop {
     }
     this.taskbar.destroy();
     this.notifications.destroy();
+    this.calendar.destroy();
     this.menu.close();
     for (const open of this.windows.values()) open.window.detach();
     this.windows.clear();
