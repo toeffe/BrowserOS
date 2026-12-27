@@ -36,6 +36,13 @@
   box-sizing: border-box;
 }
 
+/* The hidden attribute must always win over author display rules (the UA
+   stylesheet's [hidden] rule loses to any author display declaration, which
+   left "hidden" overlays like the launcher panel intercepting clicks). */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: var(--bg);
