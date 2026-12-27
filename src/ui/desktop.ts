@@ -360,9 +360,12 @@ export class Desktop {
     const manifest = getManifest(appId);
     if (manifest === undefined) throw new Error(`no app is installed with id "${appId}"`);
     const offset = this.windows.size % CASCADE_COLS;
+    // Spawn clear of the desktop icon column (which ends around x=112): a
+    // window that covers the shortcuts makes them unclickable, the way a real
+    // OS keeps new windows away from the icon grid.
     const rect: WindowRect = {
-      x: 64 + offset * CASCADE_STEP,
-      y: 48 + offset * CASCADE_STEP,
+      x: 148 + offset * CASCADE_STEP,
+      y: 56 + offset * CASCADE_STEP,
       w: DEFAULT_W,
       h: DEFAULT_H,
     };

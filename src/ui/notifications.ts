@@ -90,7 +90,8 @@ export class NotificationCenter {
     });
     panel.append(header, list, emptyNote);
 
-    this.options.bellHost.append(bell);
+    // The bell leads the tray slot; theme and clock follow behind it.
+    this.options.bellHost.insertBefore(bell, this.options.bellHost.firstChild);
     this.options.overlayHost.append(region, panel);
     this.bell = bell;
     this.badge = badge;

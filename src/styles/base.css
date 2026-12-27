@@ -15,6 +15,13 @@
   --border: #d8d4cc;
   --mono: 'Cascadia Mono', 'Consolas', 'Menlo', monospace;
   --sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* The taskbar is chrome, not content: it stays dark on both themes, the
+     way desktop OS taskbars do. */
+  --chrome: #23262e;
+  --chrome-edge: #14161c;
+  --chrome-ink: #e8ecf3;
+  --chrome-ink-soft: #9aa4b2;
 }
 
 @media (prefers-color-scheme: dark) {

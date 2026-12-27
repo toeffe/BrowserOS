@@ -87,6 +87,9 @@ export class Taskbar {
     tick();
     this.clockTimer = setInterval(tick, CLOCK_INTERVAL_MS);
 
+    // The tray holds theme + clock; the desktop inserts the bell into the
+    // same slot (at its front), so the tray reads bell, theme, clock.
+    right.append(theme, clock);
     bar.append(launcher, apps, spacer, right);
     parent.append(bar);
     this.element = bar;
