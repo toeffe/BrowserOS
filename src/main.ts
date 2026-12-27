@@ -1,11 +1,13 @@
-// NovaOS boot entry. Phase 1: the kernel is real — process table, syscall
-// gateway with permission enforcement, liveness watchdog, event bus — but no
-// apps are installed yet. This page is the kernel console: a live boot log
-// and a process table driven by kernel events. Everything the window manager,
-// shell and apps will hang off later is already running underneath.
+// NovaOS boot entry. Phase 2: the kernel from phase 1 plus the virtual file
+// system — an in-memory tree, write-through IndexedDB persistence, quota,
+// trash, and watches that push change events to the processes that asked.
+// This page is still the kernel console: a live boot log (now including fs
+// events) and a process table driven by kernel events.
 
 import { EventBus } from './kernel/bus';
 import { Kernel } from './kernel/kernel';
+import { FsService } from './fs/service';
+import { IndexedDbStore } from './fs/store';
 import './styles/base.css';
 
 const root = document.getElementById('root');
@@ -21,7 +23,7 @@ const title = document.createElement('h1');
 title.textContent = 'NovaOS';
 const tag = document.createElement('span');
 tag.className = 'tag';
-tag.textContent = 'kernel console — phase 1 (kernel + syscall layer)';
+tag.textContent = 'kernel console — phase 2 (kernel + virtual file system)';
 header.append(title, tag);
 
 const logSection = document.createElement('section');
@@ -107,7 +109,15 @@ function renderProcesses(): void {
 // ---------------------------------------------------------------- boot
 
 const bus = new EventBus();
-const kernel = new Kernel({ bus });
+const fsService = new FsService({ store: new IndexedDbStore(), bus });
+const kernel = new Kernel({ bus, services: { fs: fsService } });
+
+bus.subscribe('fs:changed', ({ path, op }) => {
+  logLine(`fs ${op}: ${path}`);
+  for (const watcher of fsService.watchersFor(path)) {
+    kernel.push(watcher.pid, 'fs', { path, op });
+  }
+});
 
 bus.subscribe('process:started', ({ pid, owner }) => {
   logLine(`process ${String(pid)} started (user ${owner})`);
@@ -130,7 +140,8 @@ bus.subscribe('process:resumed', ({ pid }) => {
 logLine('NovaOS kernel online — process table, gateway and event bus initialised');
 logLine('syscall permissions enforced per manifest (EPERM on missing capabilities)');
 logLine('liveness watchdog armed: hung processes are surfaced, never silently ignored');
-logLine('no services mounted yet — fs/notify/storage/ui domains answer ENOSYS until later phases');
+logLine('virtual file system mounted — write-through IndexedDB persistence, seeded on first boot');
+logLine('fs watches push change events to the exact processes that registered them');
 renderProcesses();
 
 kernel.start();

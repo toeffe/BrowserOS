@@ -15,7 +15,7 @@ import { Gateway, type CallContext, type KernelFacade } from './gateway';
 import { getManifest } from '../apps/registry';
 import type { AppManifest, ProcessInfo, ProcessState } from './syscalls';
 import type { KernelServices } from './services';
-import type { WorkerMessage } from './wire';
+import type { PushTopic, WorkerMessage } from './wire';
 
 export interface KernelOptions {
   bus: EventBus;
@@ -184,6 +184,17 @@ export class Kernel {
       }, this.killGraceMs);
     }
     return { ok: true };
+  }
+
+  /**
+   * Deliver an asynchronous push (fs change events, etc.) to one process.
+   * Unknown or exited pids are dropped silently — pushes are best-effort
+   * notifications, never errors.
+   */
+  push(pid: number, topic: PushTopic, payload: unknown): void {
+    const record = this.processes.get(pid);
+    if (record === undefined || record.state === 'exited') return;
+    record.handle.port.postMessage({ kind: 'push', topic, payload });
   }
 
   /** The process table, oldest first. Exited processes stay for inspection. */

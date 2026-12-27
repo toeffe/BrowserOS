@@ -11,13 +11,12 @@ import { checkCall } from './permissions';
 import { SyscallError } from './errors';
 import type { SyscallFailure } from './errors';
 import { SYSCALL_PERMISSIONS } from './syscalls';
-import type { AppManifest, PermissionSpec, SysMethod } from './syscalls';
-import type { KernelServices, SystemService } from './services';
+import type { PermissionSpec, SysMethod } from './syscalls';
+import type { CallContext, KernelServices, SystemService } from './services';
 
-export interface CallContext {
-  pid: number;
-  manifest: AppManifest;
-}
+// CallContext lives in services.ts (services need it); re-exported here
+// because the kernel and its tests import it alongside the gateway types.
+export type { CallContext };
 
 /**
  * proc.* and sys.* methods are kernel-internal; the kernel implements this
@@ -105,7 +104,7 @@ export class Gateway {
           if (service === null) {
             return failure('ENOSYS', `no service is mounted for "${method}"`);
           }
-          value = await this.withDeadline(service.handle(method, params), method);
+          value = await this.withDeadline(service.handle(method, params, context), method);
           break;
         }
       }

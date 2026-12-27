@@ -3,10 +3,25 @@
 // plain objects: the kernel does not own their internals, and unit tests can
 // substitute fakes.
 
-import type { NotifyNotification } from './syscalls';
+import type { AppManifest, NotifyNotification } from './syscalls';
+
+/**
+ * Who is making a syscall. The gateway hands it to services that need caller
+ * identity — the VFS uses it so fs.watch can bind a watch to a pid and the
+ * kernel can push change events back to exactly that process.
+ */
+export interface CallContext {
+  pid: number;
+  manifest: AppManifest;
+}
 
 export interface SystemService {
-  handle(method: string, params: Record<string, unknown>): Promise<unknown>;
+  /**
+   * Handle one syscall. `context` identifies the calling process; services
+   * that do not need it may ignore it (and test fakes may omit the parameter
+   * entirely — TypeScript allows fewer parameters on the implementation).
+   */
+  handle(method: string, params: Record<string, unknown>, context?: CallContext): Promise<unknown>;
 }
 
 export interface StorageUsage {
