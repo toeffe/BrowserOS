@@ -1,11 +1,11 @@
-// NovaOS boot entry. Phase 4: the desktop shell plus the Terminal app. The
-// kernel, the virtual file system (IndexedDB-backed), the notify/storage/ui
-// services, appearance and layout persistence all come up here, then the
-// Desktop takes over the page: windows, taskbar, launcher, notifications,
-// context menus. Apps that have a UI get main-thread glue built at launch
-// (the Terminal's renderer + keystroke bridge for now); file watchers
-// registered by apps are fed fs:changed events into per-process pushes; the
-// window layout is flushed to kv on pagehide.
+// NovaOS boot entry. Phase 5: the desktop shell plus the full app set —
+// Terminal, Files, Text Editor, Settings, Task Manager, Calculator, Image
+// Viewer and Snake. The kernel, the virtual file system (IndexedDB-backed),
+// the notify/storage/ui services, appearance and layout persistence all come
+// up here, then the Desktop takes over the page: windows, taskbar, launcher,
+// notifications, context menus. Every app with a UI gets main-thread glue
+// built at launch; file watchers registered by apps are fed fs:changed events
+// into per-process pushes; the window layout is flushed to kv on pagehide.
 
 import { EventBus } from './kernel/bus';
 import { Kernel } from './kernel/kernel';
@@ -19,8 +19,16 @@ import { LayoutStore } from './ui/layout';
 import { Desktop } from './ui/desktop';
 import type { GlueContext } from './ui/desktop';
 import { TerminalGlue } from './apps/terminal/glue';
+import { FilesGlue } from './apps/files/glue';
+import { EditorGlue } from './apps/editor/glue';
+import { SettingsGlue } from './apps/settings/glue';
+import { TaskManagerGlue } from './apps/taskmanager/glue';
+import { CalculatorGlue } from './apps/calculator/glue';
+import { ImageViewerGlue } from './apps/imageviewer/glue';
+import { SnakeGlue } from './apps/snake/glue';
 import './styles/base.css';
 import './styles/desktop.css';
+import './styles/apps.css';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('root');
@@ -53,8 +61,39 @@ async function boot(): Promise<void> {
     appearance,
     layout,
     ui,
-    glueFactory: (context: GlueContext) =>
-      context.manifest.id === 'terminal' ? new TerminalGlue(context) : undefined,
+    glueFactory: (context: GlueContext) => {
+      switch (context.manifest.id) {
+        case 'terminal':
+          return new TerminalGlue(context);
+        case 'files':
+          return new FilesGlue({
+            pid: context.pid,
+            window: context.window,
+            kernel: context.kernel,
+            launch: context.launch,
+          });
+        case 'editor':
+          return new EditorGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'settings':
+          return new SettingsGlue({
+            pid: context.pid,
+            window: context.window,
+            kernel: context.kernel,
+            appearance,
+          });
+        case 'taskmanager':
+          return new TaskManagerGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'calculator':
+          return new CalculatorGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'imageviewer':
+          return new ImageViewerGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'snake':
+          return new SnakeGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        default:
+          // Headless apps (spin) need no glue.
+          return undefined;
+      }
+    },
   });
   await desktop.mount();
 

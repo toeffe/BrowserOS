@@ -17,7 +17,12 @@ export interface FsChangeEvent {
 }
 
 export type WorkerMessage =
-  | { kind: 'init'; pid: number }
+  /**
+   * Kernel -> worker: the process exists. `args` are the launch arguments the
+   * launcher supplied (e.g. which file to open); init is always the first
+   * message on the port, so delivery is race-free.
+   */
+  | { kind: 'init'; pid: number; args?: Record<string, unknown> }
   /** Worker -> kernel: logic is loaded and ready. */
   | { kind: 'ready' }
   /** Worker -> kernel: syscall request. Kernel -> worker: kernel-initiated call (e.g. ping). */

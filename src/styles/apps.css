@@ -1,0 +1,527 @@
+/* App-surface styles for every app glue: Files, Text Editor, Settings,
+   Task Manager, Calculator, Image Viewer and Snake. Everything keys off the
+   palette variables in base.css, so light/dark themes come for free. */
+
+/* --------------------------------------------------------- shared pieces */
+
+.nova-files-btn,
+.nova-editor-save,
+.nova-settings-choice,
+.nova-tm-btn,
+.nova-calc-btn,
+.nova-viewer-btn,
+.nova-snake-btn {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.nova-files-btn:hover,
+.nova-editor-save:hover,
+.nova-settings-choice:hover,
+.nova-tm-btn:hover,
+.nova-calc-btn:hover,
+.nova-viewer-btn:hover,
+.nova-snake-btn:hover {
+  background: var(--accent-soft);
+}
+
+.nova-files-btn:focus-visible,
+.nova-editor-save:focus-visible,
+.nova-settings-choice:focus-visible,
+.nova-tm-btn:focus-visible,
+.nova-calc-btn:focus-visible,
+.nova-viewer-btn:focus-visible,
+.nova-snake-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.nova-files-btn:disabled,
+.nova-editor-save:disabled,
+.nova-tm-btn:disabled,
+.nova-calc-btn:disabled,
+.nova-viewer-btn:disabled,
+.nova-snake-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ------------------------------------------------------------- Files app */
+
+.nova-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  min-height: 100%;
+}
+
+.nova-files-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nova-files-path {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-soft);
+  margin-right: auto;
+}
+
+.nova-files-error {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.nova-files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nova-files-empty {
+  color: var(--ink-soft);
+  font-size: 13px;
+  padding: 6px 2px;
+}
+
+.nova-files-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nova-files-row:hover {
+  background: var(--surface-alt);
+  border-color: var(--border);
+}
+
+.nova-files-glyph {
+  color: var(--ink-soft);
+  width: 1ch;
+}
+
+.nova-files-name {
+  font-weight: 600;
+}
+
+.nova-files-meta {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+/* ---------------------------------------------------------- Editor app */
+
+.nova-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  min-height: 100%;
+}
+
+.nova-editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.nova-editor-path {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.nova-editor-status {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.nova-editor-status[data-level='ok'] {
+  color: var(--accent);
+}
+
+.nova-editor-status[data-level='error'] {
+  color: var(--danger);
+}
+
+.nova-editor-area {
+  flex: 1;
+  min-height: 200px;
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 14px;
+  padding: 10px;
+}
+
+.nova-editor-area:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------- Settings app */
+
+.nova-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px;
+  min-height: 100%;
+}
+
+.nova-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nova-settings-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nova-settings-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nova-settings-choice[aria-pressed='true'],
+.nova-settings-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.nova-settings-swatch {
+  width: 56px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.nova-settings-usage {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.nova-settings-danger {
+  align-self: flex-start;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 13px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.nova-settings-danger:hover {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+}
+
+.nova-settings-status {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.nova-settings-status[data-level='error'] {
+  color: var(--danger);
+}
+
+/* ----------------------------------------------------- Task Manager app */
+
+.nova-tm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  min-height: 100%;
+}
+
+.nova-tm-toolbar {
+  display: flex;
+  gap: 8px;
+}
+
+.nova-tm-error {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.nova-tm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nova-tm-empty {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.nova-tm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 13px;
+}
+
+.nova-tm-pid {
+  font-family: var(--mono);
+  color: var(--ink-soft);
+  min-width: 3ch;
+}
+
+.nova-tm-name {
+  font-weight: 600;
+}
+
+.nova-tm-state {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.nova-tm-state[data-state='running'] {
+  color: var(--accent);
+}
+
+.nova-tm-state[data-state='hung'] {
+  color: var(--warn);
+}
+
+.nova-tm-state[data-state='exited'] {
+  color: var(--ink-soft);
+}
+
+.nova-tm-meta {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.nova-tm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.nova-tm-end:hover {
+  background: var(--accent-soft);
+}
+
+.nova-tm-force {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.nova-tm-force:hover {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+}
+
+/* -------------------------------------------------------- Calculator app */
+
+.nova-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-height: 100%;
+}
+
+.nova-calc-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.nova-calc-input {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 15px;
+  padding: 8px 10px;
+}
+
+.nova-calc-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.nova-calc-controls {
+  display: flex;
+  gap: 6px;
+}
+
+.nova-calc-result {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink);
+  min-height: 1.4em;
+}
+
+.nova-calc-error {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* --------------------------------------------------- Image Viewer app */
+
+.nova-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-height: 100%;
+}
+
+.nova-viewer-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.nova-viewer-input {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 6px 10px;
+}
+
+.nova-viewer-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.nova-viewer-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  padding: 12px;
+  min-height: 180px;
+}
+
+.nova-viewer-img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.nova-viewer-error {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------ Snake app */
+
+.nova-snake {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-height: 100%;
+  align-items: center;
+}
+
+.nova-snake-controls {
+  display: flex;
+  gap: 8px;
+  align-self: flex-start;
+}
+
+.nova-snake-status {
+  font-size: 13px;
+  color: var(--ink-soft);
+  align-self: flex-start;
+}
+
+.nova-snake-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  width: min(100%, 360px);
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+}
+
+.nova-snake-cell {
+  border-radius: 2px;
+}
+
+.nova-snake-cell--body {
+  background: var(--accent-soft);
+}
+
+.nova-snake-cell--head {
+  background: var(--accent);
+}
+
+.nova-snake-cell--food {
+  background: var(--warn);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The board is state-driven, not animated; nothing to tame here. The rule
+     exists so future motion additions inherit the platform guarantee. */
+  .nova-snake-grid {
+    transition: none;
+  }
+}

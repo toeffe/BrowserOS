@@ -52,6 +52,12 @@ export interface GlueContext {
   kernel: Kernel;
   /** The installed manifest (lets the factory branch on app id). */
   manifest: AppManifest;
+  /**
+   * Launch another app (with optional args) from glue code. This is how e.g.
+   * the Files app hands a path to the Text Editor: the kernel-side syscall
+   * table stays unchanged, and the new window+glue appear synchronously.
+   */
+  launch: (appId: string, args?: Record<string, unknown>) => number;
 }
 
 export interface DesktopOptions {
@@ -344,11 +350,13 @@ export class Desktop {
   }
 
   /**
-   * Launch an installed app and open its window. Returns the pid. Throws on
-   * unknown app ids or a failed worker boot (the ui.open syscall surfaces
-   * the error to the calling process).
+   * Launch an installed app and open its window. Returns the pid. `args` are
+   * launch arguments (e.g. `{ path: '/home/user/notes.txt' }`) delivered to
+   * the worker on its init message. Throws on unknown app ids or a failed
+   * worker boot (the ui.open syscall surfaces the error to the calling
+   * process).
    */
-  launch(appId: string): number {
+  launch(appId: string, args?: Record<string, unknown>): number {
     const manifest = getManifest(appId);
     if (manifest === undefined) throw new Error(`no app is installed with id "${appId}"`);
     const offset = this.windows.size % CASCADE_COLS;
@@ -358,7 +366,7 @@ export class Desktop {
       w: DEFAULT_W,
       h: DEFAULT_H,
     };
-    const pid = this.kernel.spawn(manifest);
+    const pid = this.kernel.spawn(manifest, args);
     const win = new AppWindow(pid, manifest, rect, this.hooksFor(pid), () => this.bounds());
     // The glue is attached before the first task yields, so no `app` message
     // from the worker can outrun it (spawn's init delivery is asynchronous).
@@ -366,7 +374,13 @@ export class Desktop {
       pid,
       manifest,
       window: win,
-      glue: this.glueFactory?.({ pid, window: win, kernel: this.kernel, manifest }),
+      glue: this.glueFactory?.({
+        pid,
+        window: win,
+        kernel: this.kernel,
+        manifest,
+        launch: (id, launchArgs) => this.launch(id, launchArgs),
+      }),
       hung: false,
     };
     this.layer.append(win.element);

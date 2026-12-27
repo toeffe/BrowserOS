@@ -152,7 +152,7 @@ describe('read / write / append / stat / readdir', () => {
     expect((meta as { type: string }).type).toBe('dir');
     const listed = await call(service, 'fs.readdir', { path: '/home/user' });
     const names = (listed as { entries: Array<{ name: string }> }).entries.map((entry) => entry.name);
-    expect(names).toEqual(['dir1', 'welcome.txt']);
+    expect(names).toEqual(['dir1', 'pictures', 'welcome.txt']);
     await expect(failCode(call(service, 'fs.readdir', { path: '/home/user/welcome.txt' }))).resolves.toBe('ENOTDIR');
   });
 

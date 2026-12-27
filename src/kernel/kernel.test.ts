@@ -260,6 +260,45 @@ describe('kernel process table', () => {
   });
 });
 
+describe('launch arguments', () => {
+  it('delivers spawn args to the worker on init', async () => {
+    const launch = fakeLaunch();
+    const { kernel } = makeKernel(launch);
+    kernel.spawn(SPIN, { path: '/home/user/notes.txt' });
+    const fake = launch.worker('spin');
+    await waitFor(() => receivedOf(fake, 'init').length === 1);
+    expect(receivedOf(fake, 'init')[0]?.['args']).toEqual({ path: '/home/user/notes.txt' });
+    kernel.destroy();
+  });
+
+  it('omits the args key when spawning without any', async () => {
+    const launch = fakeLaunch();
+    const { kernel } = makeKernel(launch);
+    kernel.spawn(SPIN);
+    const fake = launch.worker('spin');
+    await waitFor(() => receivedOf(fake, 'init').length === 1);
+    const init = receivedOf(fake, 'init')[0] as Record<string, unknown>;
+    expect(init['kind']).toBe('init');
+    expect('args' in init).toBe(false);
+    kernel.destroy();
+  });
+
+  it('re-delivers the original args when a process restarts', async () => {
+    const launch = fakeLaunch();
+    const { kernel } = makeKernel(launch);
+    const pid = kernel.spawn(SPIN, { path: '/tmp/keep.txt' });
+    kernel.kill(pid, 'SIGKILL');
+    kernel.restart(pid);
+    // launch.worker() binds to the newest worker: the restarted process's.
+    const fake = launch.worker('spin');
+    await waitFor(() => receivedOf(fake, 'init').length === 1);
+    const init = receivedOf(fake, 'init')[0] as Record<string, unknown>;
+    expect(init['pid']).toBe(pid);
+    expect(init['args']).toEqual({ path: '/tmp/keep.txt' });
+    kernel.destroy();
+  });
+});
+
 describe('liveness watchdog', () => {
   it('marks a process hung after two missed pings', async () => {
     const launch = fakeLaunch();

@@ -9,8 +9,12 @@ import { workerScope } from './wire';
 import type { WorkerMessage } from './wire';
 
 export interface ClientHandlers {
-  /** Kernel assigned our pid (always the first message after port attach). */
-  onInit?: (pid: number) => void;
+  /**
+   * Kernel assigned our pid (always the first message after port attach).
+   * `args` are the launch arguments the launcher supplied (undefined when the
+   * app was started without any).
+   */
+  onInit?: (pid: number, args?: Record<string, unknown>) => void;
   /** SIGTERM/SIGKILL delivery. Apps should start winding down here. */
   onSignal?: (signal: 'SIGTERM' | 'SIGKILL') => void;
   /** Asynchronous kernel push (fs changes, etc.). */
@@ -53,7 +57,7 @@ export function createClient(): SyscallClient {
     switch (message.kind) {
       case 'init': {
         currentPid = message.pid;
-        handlers.onInit?.(message.pid);
+        handlers.onInit?.(message.pid, message.args);
         return;
       }
       case 'sysreply': {

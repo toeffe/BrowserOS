@@ -42,6 +42,8 @@ interface ProcessRecord {
   state: ProcessState;
   startedAt: number;
   ready: boolean;
+  /** Launch arguments delivered on init (and re-delivered on restart). */
+  spawnArgs?: Record<string, unknown>;
   exitCode?: number;
   error?: string;
   /** Outstanding kernel-initiated liveness ping (negative id). */
@@ -109,10 +111,12 @@ export class Kernel {
   }
 
   /**
-   * Start an app. Returns its pid. Throws if the worker cannot be booted;
-   * callers that reach this through proc.spawn get the error as EIO.
+   * Start an app. Returns its pid. `args` are launch arguments (e.g. which
+   * file to open) delivered to the worker on its init message. Throws if the
+   * worker cannot be booted; callers that reach this through proc.spawn get
+   * the error as EIO.
    */
-  spawn(manifest: AppManifest): number {
+  spawn(manifest: AppManifest, args?: Record<string, unknown>): number {
     if (this.destroyed) throw new SyscallError('ESRCH', 'the kernel is shut down');
     const handle = this.launch(manifest);
     const pid = this.nextPid;
@@ -126,12 +130,15 @@ export class Kernel {
       ready: false,
       missedPings: 0,
     };
+    if (args !== undefined) record.spawnArgs = args;
     this.processes.set(pid, record);
     handle.port.onmessage = (event: MessageEvent) => {
       this.onWorkerMessage(record, event.data as WorkerMessage);
     };
     handle.port.start();
-    handle.port.postMessage({ kind: 'init', pid });
+    handle.port.postMessage(
+      args === undefined ? { kind: 'init', pid } : { kind: 'init', pid, args },
+    );
     this.bus.emit('process:started', { pid, owner: 'user' });
     return pid;
   }
@@ -162,7 +169,13 @@ export class Kernel {
       this.onWorkerMessage(record, event.data as WorkerMessage);
     };
     handle.port.start();
-    handle.port.postMessage({ kind: 'init', pid });
+    // The same launch arguments the original spawn got: a restarted app
+    // comes back with the context it started in (e.g. the file it had open).
+    handle.port.postMessage(
+      record.spawnArgs === undefined
+        ? { kind: 'init', pid }
+        : { kind: 'init', pid, args: record.spawnArgs },
+    );
     this.bus.emit('process:started', { pid, owner: 'user' });
     return pid;
   }

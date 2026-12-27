@@ -27,6 +27,20 @@ const WELCOME_TEXT =
   'Text Editor app or with a few commands in the Terminal.\n\n' +
   'Try:  echo hello > /home/user/hello.txt\n';
 const ISSUE_TEXT = 'NovaOS 0.1.0 — a desktop operating system that runs in the browser.\n';
+// Two small SVG samples for the Image Viewer, seeded into /home/user/pictures.
+const LOGO_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">' +
+  '<rect x="6" y="6" width="108" height="108" rx="18" fill="#2f6f5e"/>' +
+  '<path d="M34 86V34h14v28h14V34h14v52h-14V62H34z" fill="#ffffff"/>' +
+  '<circle cx="96" cy="30" r="8" fill="#e8b7a8"/>' +
+  '</svg>\n';
+const SHAPES_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" width="160" height="100">' +
+  '<rect width="160" height="100" fill="#f4f2ee"/>' +
+  '<circle cx="40" cy="50" r="26" fill="#2f6f5e"/>' +
+  '<rect x="80" y="24" width="52" height="52" rx="10" fill="#9a6b1f"/>' +
+  '<path d="M110 76l-30 0 15-26z" fill="#a63d2f"/>' +
+  '</svg>\n';
 
 const encoder = new TextEncoder();
 
@@ -176,9 +190,17 @@ export class FsService implements SystemService {
     const issue = tree.addFile('/etc/issue', 'issue', etc, issueBytes, meta('file', issueBytes.byteLength));
     const welcomeBytes = encoder.encode(WELCOME_TEXT);
     const welcome = tree.addFile(joinPath('/home/user', 'welcome.txt'), 'welcome.txt', user, welcomeBytes, meta('file', welcomeBytes.byteLength));
+    const pictures = tree.addDir(joinPath('/home/user', 'pictures'), 'pictures', user, meta('dir', 0));
+    const logoBytes = encoder.encode(LOGO_SVG);
+    const logo = tree.addFile(joinPath('/home/user/pictures', 'nova-logo.svg'), 'nova-logo.svg', pictures, logoBytes, meta('file', logoBytes.byteLength));
+    const shapesBytes = encoder.encode(SHAPES_SVG);
+    const shapes = tree.addFile(joinPath('/home/user/pictures', 'shapes.svg'), 'shapes.svg', pictures, shapesBytes, meta('file', shapesBytes.byteLength));
     // Persist the whole layout, directories included, so a reload of the
     // store sees a self-describing tree.
-    await this.store.batch([toStored(home), toStored(user), toStored(tmp), toStored(etc), toStored(issue), toStored(welcome)], []);
+    await this.store.batch(
+      [toStored(home), toStored(user), toStored(tmp), toStored(etc), toStored(issue), toStored(welcome), toStored(pictures), toStored(logo), toStored(shapes)],
+      [],
+    );
     await this.store.kvSet(SEEDED_FLAG, true);
   }
 

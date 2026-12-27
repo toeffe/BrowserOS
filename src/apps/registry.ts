@@ -34,9 +34,124 @@ export const TERMINAL_MANIFEST: AppManifest = {
   permissions: ['fs.read', 'fs.write', 'fs.delete', 'proc.view', 'proc.control', 'proc.spawn'],
 };
 
+export const FILES_MANIFEST: AppManifest = {
+  id: 'files',
+  name: 'Files',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>' +
+    '<path d="M3 11h18"/>' +
+    '</svg>',
+  description:
+    'Browse the virtual file system. Navigate directories, create files, ' +
+    'and open text files in the Text Editor.',
+  keywords: ['files', 'folders', 'directory', 'browser', 'explorer', 'vfs'],
+  permissions: ['fs.read', 'fs.write', 'fs.delete', 'ui.dialog'],
+};
+
+export const EDITOR_MANIFEST: AppManifest = {
+  id: 'editor',
+  name: 'Text Editor',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M4 20h16"/>' +
+    '<path d="M6 16l8-8 4 4-8 8-4 4z"/>' +
+    '<path d="M14 4l6 6"/>' +
+    '</svg>',
+  description:
+    'Edit text files. Ctrl+S saves; a missing path starts an empty buffer ' +
+    'that Save creates.',
+  keywords: ['editor', 'text', 'write', 'notes', 'edit', 'txt'],
+  permissions: ['fs.read', 'fs.write'],
+};
+
+export const SETTINGS_MANIFEST: AppManifest = {
+  id: 'settings',
+  name: 'Settings',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="12" cy="12" r="3"/>' +
+    '<path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>' +
+    '</svg>',
+  description:
+    'Theme, wallpaper, storage usage and the factory reset. Appearance ' +
+    'applies instantly; storage actions run through the kernel.',
+  keywords: ['settings', 'preferences', 'theme', 'appearance', 'wallpaper', 'storage', 'reset'],
+  permissions: ['storage', 'storage.admin', 'ui.dialog'],
+};
+
+export const TASKMANAGER_MANIFEST: AppManifest = {
+  id: 'taskmanager',
+  name: 'Task Manager',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="3" y="3" width="18" height="18" rx="2"/>' +
+    '<path d="M7 15l3-5 3 4 3-6"/>' +
+    '</svg>',
+  description:
+    'Every running process with its state and uptime. End asks a process to ' +
+    'quit (SIGTERM); Force End terminates it immediately (SIGKILL).',
+  keywords: ['tasks', 'processes', 'monitor', 'kill', 'end', 'cpu', 'performance'],
+  permissions: ['proc.view', 'proc.control'],
+};
+
+export const CALCULATOR_MANIFEST: AppManifest = {
+  id: 'calculator',
+  name: 'Calculator',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="4" y="2" width="16" height="20" rx="2"/>' +
+    '<path d="M8 6h8"/>' +
+    '<path d="M8 10h2M14 10h2M8 14h2M14 14h2M8 18h8"/>' +
+    '</svg>',
+  description:
+    'Evaluate arithmetic expressions: + - * / % ^, parentheses and unary ' +
+    'minus. The maths runs in the app\'s worker, unit tested.',
+  keywords: ['calculator', 'math', 'arithmetic', 'compute', 'numbers'],
+  permissions: [],
+};
+
+export const IMAGEVIEWER_MANIFEST: AppManifest = {
+  id: 'imageviewer',
+  name: 'Image Viewer',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="3" y="4" width="18" height="16" rx="2"/>' +
+    '<circle cx="9" cy="10" r="2"/>' +
+    '<path d="M4 19l5-5 3 3 4-4 4 4"/>' +
+    '</svg>',
+  description:
+    'Open SVG files from the virtual file system and view them. The viewer ' +
+    'renders SVG documents; other files are refused with a clear message.',
+  keywords: ['image', 'picture', 'svg', 'view', 'photo', 'viewer'],
+  permissions: ['fs.read'],
+};
+
+export const SNAKE_MANIFEST: AppManifest = {
+  id: 'snake',
+  name: 'Snake',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M4 4h8v4H8v4h4v4h-4v4H4"/>' +
+    '<circle cx="18" cy="6" r="2" fill="currentColor" stroke="none"/>' +
+    '</svg>',
+  description:
+    'The classic board game. Steer with arrow keys or WASD; eat food to ' +
+    'grow. The rules are pure logic with unit tests.',
+  keywords: ['snake', 'game', 'arcade', 'classic', 'play'],
+  permissions: [],
+};
+
 const MANIFESTS: Record<string, AppManifest> = {
   spin: SPIN_MANIFEST,
   terminal: TERMINAL_MANIFEST,
+  files: FILES_MANIFEST,
+  editor: EDITOR_MANIFEST,
+  settings: SETTINGS_MANIFEST,
+  taskmanager: TASKMANAGER_MANIFEST,
+  calculator: CALCULATOR_MANIFEST,
+  imageviewer: IMAGEVIEWER_MANIFEST,
+  snake: SNAKE_MANIFEST,
 };
 
 export function getManifest(appId: string): AppManifest | undefined {
@@ -57,6 +172,20 @@ export function createAppWorker(appId: string): Worker {
       return new Worker(new URL('./spin/index.ts', import.meta.url), { type: 'module' });
     case 'terminal':
       return new Worker(new URL('./terminal/index.ts', import.meta.url), { type: 'module' });
+    case 'files':
+      return new Worker(new URL('./files/index.ts', import.meta.url), { type: 'module' });
+    case 'editor':
+      return new Worker(new URL('./editor/index.ts', import.meta.url), { type: 'module' });
+    case 'settings':
+      return new Worker(new URL('./settings/index.ts', import.meta.url), { type: 'module' });
+    case 'taskmanager':
+      return new Worker(new URL('./taskmanager/index.ts', import.meta.url), { type: 'module' });
+    case 'calculator':
+      return new Worker(new URL('./calculator/index.ts', import.meta.url), { type: 'module' });
+    case 'imageviewer':
+      return new Worker(new URL('./imageviewer/index.ts', import.meta.url), { type: 'module' });
+    case 'snake':
+      return new Worker(new URL('./snake/index.ts', import.meta.url), { type: 'module' });
     default:
       throw new Error(`no worker module is registered for app "${appId}"`);
   }
