@@ -1,8 +1,9 @@
-// The taskbar: a launcher button on the left, one button per running app in
-// the middle (focused/minimized/hung states are reflected), and a right slot
-// where the desktop inserts the notification bell, followed by a theme-cycle
-// button and a live clock. Pure DOM; the desktop owns the state and feeds
-// `setRunning` whenever processes or focus change.
+// The taskbar, Windows 11 style: the start button and one icon pill per
+// running app (focused/minimized/hung states are reflected) form a group
+// centered in the bar, while the tray on the right holds the notification
+// bell (inserted by the desktop), a theme-cycle button, and a live clock
+// that stacks the time over the date. Pure DOM; the desktop owns the state
+// and feeds `setRunning` whenever processes or focus change.
 
 export interface RunningAppEntry {
   pid: number;
@@ -43,7 +44,7 @@ export class Taskbar {
     this.options = options;
   }
 
-  /** Build and append the taskbar to `parent` (the desktop root). */
+  /** Build and append the taskbar to `parent` (the desktop surface). */
   mount(parent: HTMLElement): void {
     const bar = document.createElement('footer');
     bar.className = 'nova-taskbar';
@@ -52,7 +53,9 @@ export class Taskbar {
     launcher.type = 'button';
     launcher.className = 'nova-launcher-button';
     launcher.setAttribute('aria-label', 'Open the app launcher');
-    launcher.textContent = '⊞ Nova';
+    // Icon-only start button, the way Windows 11 presents it; the aria-label
+    // carries the meaning for assistive tech.
+    launcher.textContent = '⊞';
     launcher.addEventListener('click', () => this.options.onLauncherToggle());
 
     const apps = document.createElement('div');
@@ -60,8 +63,18 @@ export class Taskbar {
     apps.setAttribute('role', 'group');
     apps.setAttribute('aria-label', 'Running apps');
 
-    const spacer = document.createElement('div');
-    spacer.className = 'nova-taskbar-spacer';
+    // Windows 11 centers the start button and the running-app icons; two
+    // equal spacers hold that group in the middle of the bar and leave the
+    // tray pinned to the right edge.
+    const center = document.createElement('div');
+    center.className = 'nova-taskbar-center';
+    center.append(launcher, apps);
+
+    const spacerLeft = document.createElement('div');
+    spacerLeft.className = 'nova-taskbar-spacer';
+
+    const spacerRight = document.createElement('div');
+    spacerRight.className = 'nova-taskbar-spacer';
 
     const right = document.createElement('div');
     right.className = 'nova-taskbar-right';
@@ -77,11 +90,18 @@ export class Taskbar {
       theme.setAttribute('title', `Theme: ${mode}`);
     });
 
+    // The tray clock stacks the time over the date, the way Windows 11 does.
     const clock = document.createElement('time');
     clock.className = 'nova-clock';
+    const timeLine = document.createElement('span');
+    timeLine.className = 'nova-clock-time';
+    const dateLine = document.createElement('span');
+    dateLine.className = 'nova-clock-date';
+    clock.append(timeLine, dateLine);
     const tick = (): void => {
       const now = new Date();
-      clock.textContent = formatClock(now);
+      timeLine.textContent = formatClock(now);
+      dateLine.textContent = now.toLocaleDateString([], { month: '2-digit', day: '2-digit', year: 'numeric' });
       clock.setAttribute('datetime', now.toISOString());
     };
     tick();
@@ -90,7 +110,7 @@ export class Taskbar {
     // The tray holds theme + clock; the desktop inserts the bell into the
     // same slot (at its front), so the tray reads bell, theme, clock.
     right.append(theme, clock);
-    bar.append(launcher, apps, spacer, right);
+    bar.append(spacerLeft, center, spacerRight, right);
     parent.append(bar);
     this.element = bar;
     this.appsHost = apps;

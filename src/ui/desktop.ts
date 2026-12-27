@@ -163,8 +163,11 @@ export class Desktop {
       onAppClick: (pid) => this.focusFromTaskbar(pid),
       onCycleTheme: () => this.appearance.cycleTheme(),
     });
-    this.taskbar.mount(this.root);
-    this.taskbarBar = this.root.querySelector<HTMLElement>('footer.nova-taskbar') as HTMLElement;
+    // The bar is the last in-flow child of the fixed desktop column, so the
+    // flex:1 wallpaper fills the screen above it and the bar pins to the
+    // bottom edge (mounting it on #root instead stranded it at the top).
+    this.taskbar.mount(surface);
+    this.taskbarBar = surface.querySelector<HTMLElement>('footer.nova-taskbar') as HTMLElement;
 
     this.notifications = new NotificationCenter({
       bellHost: this.taskbar.getRightSlot() as HTMLElement,

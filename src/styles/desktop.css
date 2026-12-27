@@ -230,12 +230,17 @@ html[data-theme='dark'] {
    ink with a soft shadow, the way desktop OS shortcuts render — instead of
    surface ink, which turns unreadable on dark wallpapers. */
 
+/* Icons flow down each column, five to a column, the way Windows arranges
+   desktop shortcuts — one tall column would run into the taskbar now that
+   the bar pins to the bottom of the screen. */
 .nova-desktop-icons {
   position: absolute;
   top: 20px;
   left: 20px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: repeat(5, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   gap: 12px;
 }
 
@@ -284,10 +289,10 @@ html[data-theme='dark'] {
 
 /* ----------------------------------------------------------------- taskbar */
 
-/* The taskbar is chrome: a dark strip across the full width of the screen on
-   both themes. Buttons are borderless icon pills with the app name — the way
-   desktop OS taskbars present running programs — and the tray (bell, theme,
-   clock) sits on the right. */
+/* The taskbar is chrome: a dark strip pinned to the bottom of the screen on
+   both themes, Windows 11 style — the start button and the running-app icons
+   are centered icon pills, and the tray (bell, theme, clock) sits on the
+   right. */
 
 .nova-taskbar {
   flex: none;
@@ -304,9 +309,9 @@ html[data-theme='dark'] {
 .nova-taskbar button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
   border: none;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--chrome-ink);
   font-family: var(--sans);
@@ -319,9 +324,21 @@ html[data-theme='dark'] {
   background: rgb(255 255 255 / 0.09);
 }
 
+/* The two equal spacers center the start+apps group and pin the tray right. */
+.nova-taskbar-spacer {
+  flex: 1;
+}
+
+.nova-taskbar-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .nova-launcher-button {
   height: 36px;
-  padding: 0 12px;
+  padding: 0 10px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -332,18 +349,18 @@ html[data-theme='dark'] {
   overflow: hidden;
 }
 
+/* Icon-only pills, the way Windows 11 presents running apps; the app name
+   stays available to assistive tech through the button's aria-label/title. */
 .nova-taskbar-app {
   position: relative;
   height: 36px;
   padding: 0 10px;
-  font-size: 12px;
-  max-width: 180px;
 }
 
 .nova-taskbar-app .app-icon {
   display: inline-flex;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   flex: none;
   color: var(--chrome-ink);
 }
@@ -354,13 +371,11 @@ html[data-theme='dark'] {
 }
 
 .nova-taskbar-app .app-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
 }
 
 /* The active app gets the brighter pill and the accent underline, the way
-   desktop OS taskbars mark the focused window. */
+   Windows 11 marks the focused taskbar button. */
 .nova-taskbar-app.active {
   background: rgb(255 255 255 / 0.12);
 }
@@ -368,9 +383,9 @@ html[data-theme='dark'] {
 .nova-taskbar-app.active::after {
   content: '';
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 4px;
+  left: 8px;
+  right: 8px;
+  bottom: 3px;
   height: 2px;
   border-radius: 1px;
   background: var(--accent-soft);
@@ -386,10 +401,6 @@ html[data-theme='dark'] {
 
 .nova-taskbar-app.hung .app-icon {
   color: var(--warn);
-}
-
-.nova-taskbar-spacer {
-  flex: 1;
 }
 
 .nova-taskbar-right {
@@ -426,21 +437,32 @@ html[data-theme='dark'] {
   color: var(--chrome-ink-soft);
 }
 
+/* Windows 11's tray clock stacks the time over the date, right-aligned. */
 .nova-clock {
-  font-family: var(--mono);
-  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.25;
   color: var(--chrome-ink-soft);
   padding: 0 2px;
 }
 
+.nova-clock .nova-clock-date {
+  font-size: 11px;
+}
+
 /* ---------------------------------------------------------------- launcher */
 
-/* The panel opens directly above its launcher button, bottom-left — the way
-   desktop OS start menus appear — not floating at the top of the screen. */
+/* Windows 11 opens its start menu centered above the taskbar's start button,
+   so the panel is horizontally centered and sits just above the bar. */
 .nova-launcher {
   position: fixed;
   bottom: 58px;
-  left: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   width: min(560px, calc(100vw - 24px));
   max-height: calc(100vh - 120px);
   overflow: auto;
