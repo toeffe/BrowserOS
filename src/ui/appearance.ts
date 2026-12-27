@@ -63,7 +63,7 @@ export interface AppearanceManagerOptions {
 export class AppearanceManager {
   private readonly store: FsStore;
   private theme: ThemeMode = 'system';
-  private wallpaper: string = 'grid';
+  private wallpaper: string = 'dusk';
   private readonly listeners = new Set<() => void>();
 
   constructor(options: AppearanceManagerOptions) {

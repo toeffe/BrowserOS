@@ -15,7 +15,8 @@ describe('theme cycling', () => {
 
 describe('wallpaper ids', () => {
   it('accepts known presets and rejects unknown ids', () => {
-    // 'grid' is the default preset defined in appearance.ts.
+    // 'dusk' is the default preset defined in appearance.ts.
+    expect(isWallpaperId('dusk')).toBe(true);
     expect(isWallpaperId('grid')).toBe(true);
     expect(isWallpaperId('nope')).toBe(false);
     expect(isWallpaperId('')).toBe(false);
