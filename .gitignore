@@ -5,3 +5,5 @@ playwright-report/
 coverage/
 *.local
 .DS_Store
+docs/INTEGRATION_PLAN.md
+.gitignore
