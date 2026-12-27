@@ -1,0 +1,60 @@
+# Deploy the built site to GitHub Pages.
+#
+# GitHub Pages is a static file server — it never runs `npm run build`, so
+# publishing the repo root would serve raw source (the .ts module is rejected
+# with a video/mp2t MIME type). This workflow builds dist/ with Vite and
+# publishes that artifact instead. The CNAME file is copied into the artifact
+# so the custom domain (os.t-tek.dev) keeps resolving.
+#
+# One-time setup: the repo's Pages "Source" must be set to "GitHub Actions"
+# (Settings -> Pages -> Source). Until then Pages keeps serving raw source
+# and this workflow's deploy job has nowhere to publish.
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Needed so the deploy job can publish a Pages deployment.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a new push cancels an in-progress run.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      # Keep the custom-domain mapping inside the published artifact.
+      - run: cp CNAME dist/CNAME
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
