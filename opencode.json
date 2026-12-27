@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "sudo *", "effect": "deny" }
+  ],
+  "agents": {
+    "unattended": {
+      "description": "Unattended integration agent: never asks questions, applies docs/DECISIONS.md fallbacks and records blockers in docs/BLOCKED.md",
+      "mode": "primary",
+      "permissions": [
+        { "action": "question", "resource": "*", "effect": "deny" }
+      ]
+    }
+  }
+}

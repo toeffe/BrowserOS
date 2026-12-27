@@ -3,6 +3,8 @@ dist/
 test-results/
 playwright-report/
 coverage/
+.cache/
+logs/
 *.local
 .DS_Store
 docs/INTEGRATION_PLAN.md
