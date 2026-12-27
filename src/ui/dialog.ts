@@ -18,7 +18,7 @@ export class DialogHost {
    */
   confirm(spec: ConfirmSpec): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      const overlay = this.buildOverlay(spec.title, 'alertdialog');
+      const { overlay, card } = this.buildOverlay(spec.title, 'alertdialog');
       const message = document.createElement('p');
       message.className = 'nova-dialog-message';
       message.textContent = spec.message;
@@ -50,7 +50,7 @@ export class DialogHost {
         if (event.key === 'Tab') this.trapTab(event, [cancel, confirm]);
       });
       actions.append(cancel, confirm);
-      overlay.append(message, actions);
+      card.append(message, actions);
       document.body.append(overlay);
       confirm.focus();
     });
@@ -58,7 +58,7 @@ export class DialogHost {
 
   /** A modal with a single Close button; no return value. */
   info(title: string, message: string): void {
-    const overlay = this.buildOverlay(title, 'dialog');
+    const { overlay, card } = this.buildOverlay(title, 'dialog');
     const body = document.createElement('p');
     body.className = 'nova-dialog-message';
     body.style.whiteSpace = 'pre-line';
@@ -85,12 +85,12 @@ export class DialogHost {
       if (event.key === 'Tab') this.trapTab(event, [close]);
     });
     actions.append(close);
-    overlay.append(body, actions);
+    card.append(body, actions);
     document.body.append(overlay);
     close.focus();
   }
 
-  private buildOverlay(title: string, role: string): HTMLElement {
+  private buildOverlay(title: string, role: string): { overlay: HTMLElement; card: HTMLElement } {
     const overlay = document.createElement('div');
     overlay.className = 'nova-dialog-overlay';
     overlay.setAttribute('role', role);
@@ -101,7 +101,7 @@ export class DialogHost {
     heading.textContent = title;
     card.append(heading);
     overlay.append(card);
-    return overlay;
+    return { overlay, card };
   }
 
   private button(label: string, className: string): HTMLButtonElement {
