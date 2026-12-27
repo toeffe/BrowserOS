@@ -51,6 +51,10 @@ html[data-theme='dark'] {
 .nova-window-layer {
   position: absolute;
   inset: 0;
+  /* The layer is a transparent overlay: it hosts windows but never swallows
+     clicks itself, so desktop icons and the empty-desktop surface underneath
+     stay reachable. Each window opts back in with pointer-events: auto. */
+  pointer-events: none;
 }
 
 /* ----------------------------------------------------------------- windows */
@@ -64,6 +68,7 @@ html[data-theme='dark'] {
   border-radius: 10px;
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
   overflow: hidden;
+  pointer-events: auto;
 }
 
 .nova-window[data-maximized='true'] {
@@ -220,7 +225,6 @@ html[data-theme='dark'] {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  z-index: 1;
 }
 
 .nova-desktop-icon {

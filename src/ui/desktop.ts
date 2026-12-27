@@ -232,13 +232,15 @@ export class Desktop {
     applyWallpaper();
 
     // -------------------------------------------------- desktop surface UX
-    // Double-click on empty desktop opens the launcher.
-    this.layer.addEventListener('dblclick', (event) => {
-      if (event.target === this.layer) this.launcher.toggle();
+    // Double-click on empty desktop opens the launcher. The window layer is
+    // pointer-events: none (windows opt back in individually), so the empty
+    // desktop surface is the wallpaper itself.
+    this.wallpaper.addEventListener('dblclick', (event) => {
+      if (event.target === this.wallpaper) this.launcher.toggle();
     });
     // Right-click on empty desktop: a context menu of working actions.
-    this.layer.addEventListener('contextmenu', (event) => {
-      if (event.target !== this.layer) return;
+    this.wallpaper.addEventListener('contextmenu', (event) => {
+      if (event.target !== this.wallpaper) return;
       event.preventDefault();
       this.menu.openAt(event.clientX, event.clientY, this.surfaceMenuItems());
     });
@@ -372,6 +374,10 @@ export class Desktop {
     this.focusStack.push(pid);
     this.updateTaskbar();
     this.scheduleLayout();
+    // A launched app owns the keyboard, like a real OS would. The window is
+    // already topmost, so the focus event's touchFocus call skips the
+    // (focus-stealing) re-append.
+    win.element.focus({ preventScroll: true });
     return pid;
   }
 
@@ -411,8 +417,15 @@ export class Desktop {
     const index = this.focusStack.indexOf(pid);
     if (index !== -1) this.focusStack.splice(index, 1);
     this.focusStack.push(pid);
-    // Re-append: later siblings paint on top, which is our z-order.
-    this.layer.append(open.window.element);
+    // Re-append: later siblings paint on top, which is our z-order. Skip the
+    // move when the window is already topmost — re-appending a *focused*
+    // element detaches it from the DOM, and a detached element loses focus
+    // (it falls back to <body>). That matters here because the window's own
+    // focus listener calls this same method: an unconditional re-append would
+    // immediately unfocus the window we just focused.
+    if (this.layer.lastElementChild !== open.window.element) {
+      this.layer.append(open.window.element);
+    }
     this.updateTaskbar();
   }
 
