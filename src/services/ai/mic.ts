@@ -59,7 +59,7 @@ function resetEar(error: Error): void {
   pending.clear();
 }
 
-function rpc(type: string, data: Record<string, unknown> = {}, transfer: ArrayBuffer[] = []): Promise<unknown> {
+function rpc(type: string, data: Record<string, unknown> = {}, transfer: ArrayBufferLike[] = []): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const id = ++seq;
     const timer = setTimeout(() => {
@@ -287,7 +287,9 @@ export async function startMic(callbacks: MicCallbacks): Promise<MediaStreamTrac
     context.createMediaStreamSource(stream).connect(node);
     node.connect(mute);
     mute.connect(context.destination);
-    return stream.getAudioTracks()[0];
+    const track = stream.getAudioTracks()[0];
+    if (!track) throw new Error('Microphone stream has no audio track');
+    return track;
   } catch (error) {
     session = null;
     stopStream(stream);
@@ -313,7 +315,11 @@ async function loadEar(onState: (state: string) => void): Promise<void> {
       const item = id === undefined ? undefined : pending.get(id);
       if (!item) return;
       pending.delete(id!);
-      data.error ? item.reject(new Error(data.error)) : item.resolve(data.result);
+      if (data.error) {
+        item.reject(new Error(data.error));
+      } else {
+        item.resolve(data.result);
+      }
     };
     worker.onerror = (event: ErrorEvent) => {
       resetEar(new Error(event.message || 'sanoASR worker failed'));
@@ -323,6 +329,10 @@ async function loadEar(onState: (state: string) => void): Promise<void> {
   const models = manifest.models ?? [];
   const model = models.find((entry) => entry.id === 'sanoasr-5m');
   if (!model) throw new Error('sanoASR-5M is missing from models.json');
-  await rpc('load', { model, manifestURL: MANIFEST_URL });
+  // loadVerified() resolves the manifest-relative model url with `new
+  // URL(model.url, manifestURL)`, which needs an absolute base — a relative
+  // base throws "Invalid base URL" inside the worker.
+  const manifestURL = new URL(MANIFEST_URL, location.href).href;
+  await rpc('load', { model, manifestURL });
   ready = true;
 }

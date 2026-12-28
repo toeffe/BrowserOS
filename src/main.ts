@@ -17,6 +17,7 @@ import { IndexedDbStore } from './fs/store';
 import { NotifyService } from './services/notify';
 import { StorageService } from './services/storage';
 import { UiService } from './services/ui';
+import { AiService, type AiPush, type AiState } from './services/ai/service';
 import { AppearanceManager } from './ui/appearance';
 import { LayoutStore } from './ui/layout';
 import { Desktop } from './ui/desktop';
@@ -69,6 +70,14 @@ interface NovaosBridge {
    * app ids.
    */
   call(appId: string, method: string, params: Record<string, unknown>): Promise<SyscallOutcome>;
+  /**
+   * AI pushes collected for pid-0 (`call`) calls, oldest first. The ai
+   * service emits engine results as bus events; main.ts forwards real
+   * processes' events to their workers and mirrors these here.
+   */
+  aiEvents(): AiPush[];
+  /** Live AI engine state: loaded model, generation, speech and mic. */
+  aiState(): AiState;
 }
 
 async function boot(): Promise<void> {
@@ -86,8 +95,9 @@ async function boot(): Promise<void> {
   const notify = new NotifyService({ bus });
   const storage = new StorageService({ store, invalidate: () => fs.reset() });
   const ui = new UiService();
+  const ai = new AiService({ bus });
 
-  const kernel = new Kernel({ bus, services: { fs, notify, storage, ui } });
+  const kernel = new Kernel({ bus, services: { fs, notify, storage, ui, ai } });
 
   // Appearance and layout are loaded before the desktop mounts, so the first
   // paint already has the right theme, wallpaper and window scene.
@@ -170,6 +180,22 @@ async function boot(): Promise<void> {
     }
   });
 
+  // AI engine results: the ai service emits them as bus events; forward each
+  // to the calling process on the 'ai' topic. Pid 0 is the dev/test bridge's
+  // callAs — there is no process to receive a push, so the bridge mirrors
+  // those events onto `window.novaos.aiEvents()` instead (production builds
+  // never construct the bridge).
+  const aiPushes: AiPush[] = [];
+  bus.subscribe('ai:push', (event) => {
+    if (event.pid === 0) {
+      aiPushes.push(event.payload as AiPush);
+      // Bounded: a long session must not grow the array without limit.
+      if (aiPushes.length > 500) aiPushes.splice(0, aiPushes.length - 500);
+      return;
+    }
+    kernel.push(event.pid, 'ai', event.payload);
+  });
+
   // The service worker, production builds only: GitHub Pages cannot send
   // COOP/COEP headers, so sw.js adds them to every response and asks for one
   // reload after the first install (the sessionStorage flag makes that a
@@ -201,6 +227,8 @@ async function boot(): Promise<void> {
         callSeq += 1;
         return kernel.callAs(manifest, callSeq, method, params);
       },
+      aiEvents: () => [...aiPushes],
+      aiState: () => ai.state(),
     };
     Object.defineProperty(window, 'novaos', { value: bridge, configurable: true });
   }

@@ -162,6 +162,29 @@ export const TETRIS_MANIFEST: AppManifest = {
   singleInstance: true,
 };
 
+/**
+ * Headless harness for the ai syscalls — dev/test builds only (the gate
+ * below), so the production launcher never lists it. The e2e suite drives
+ * ai.load/generate/speak/listen/cancel through it and kills it to prove the
+ * mic is released (docs/INTEGRATION_PLAN.md §3).
+ */
+export const AI_TEST_MANIFEST: AppManifest = {
+  id: 'ai-test',
+  name: 'AI Test',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="9" y="2" width="6" height="12" rx="3"/>' +
+    '<path d="M5 10a7 7 0 0 0 14 0"/>' +
+    '<path d="M12 17v5"/>' +
+    '</svg>',
+  description: 'Drives the ai syscalls for the test suite. Not part of the normal desktop.',
+  keywords: ['ai', 'test', 'llm', 'speech', 'microphone'],
+  permissions: ['ai.llm', 'ai.speech', 'ai.mic'],
+};
+
+/** True in `vite dev` and in the e2e `--mode test` build, never in production. */
+const DEV_OR_TEST = import.meta.env.DEV || import.meta.env.MODE === 'test';
+
 const MANIFESTS: Record<string, AppManifest> = {
   spin: SPIN_MANIFEST,
   terminal: TERMINAL_MANIFEST,
@@ -173,6 +196,7 @@ const MANIFESTS: Record<string, AppManifest> = {
   imageviewer: IMAGEVIEWER_MANIFEST,
   snake: SNAKE_MANIFEST,
   tetris: TETRIS_MANIFEST,
+  ...(DEV_OR_TEST && { 'ai-test': AI_TEST_MANIFEST }),
 };
 
 export function getManifest(appId: string): AppManifest | undefined {
@@ -209,6 +233,10 @@ export function createAppWorker(appId: string): Worker {
       return new Worker(new URL('./snake/index.ts', import.meta.url), { type: 'module' });
     case 'tetris':
       return new Worker(new URL('./tetris/index.ts', import.meta.url), { type: 'module' });
+    // Dev/test harness only — its manifest is gated out of production builds,
+    // so the launcher can never reach this case there.
+    case 'ai-test':
+      return new Worker(new URL('./aitest/index.ts', import.meta.url), { type: 'module' });
     default:
       throw new Error(`no worker module is registered for app "${appId}"`);
   }

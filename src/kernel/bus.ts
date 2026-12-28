@@ -8,6 +8,12 @@ export interface KernelEventMap {
   'process:resumed': { pid: number; owner: string };
   'fs:changed': { path: string; op: 'create' | 'delete' | 'modify' | 'move' };
   'notify:posted': { title: string; message: string; level: 'info' | 'warn' | 'error' };
+  /**
+   * A push from the ai service for one process (docs/INTEGRATION_PLAN.md §3).
+   * main.ts forwards these to `kernel.push(pid, 'ai', payload)`; pid 0 (the
+   * dev/test bridge) is mirrored onto `window.novaos` instead.
+   */
+  'ai:push': { pid: number; payload: unknown };
 }
 
 export type EventHandler<K extends keyof KernelEventMap> = (payload: KernelEventMap[K]) => void;

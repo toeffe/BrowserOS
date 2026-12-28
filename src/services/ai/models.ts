@@ -171,9 +171,11 @@ export function messagesForModel(
   const kept: AiChatMessage[] = [];
   let used = tokensOf((head?.content ?? '').toString()) + 4;
   for (let i = messages.length - 1; i >= 1; i--) {
-    const cost = tokensOf(messages[i].content);
+    const message = messages[i];
+    if (!message) continue;
+    const cost = tokensOf(message.content);
     if (used + cost > limit && kept.length) break;
-    kept.push(messages[i]);
+    kept.push(message);
     used += cost;
   }
   kept.reverse();

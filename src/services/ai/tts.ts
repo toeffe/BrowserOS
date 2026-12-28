@@ -61,7 +61,9 @@ export function speechSource(raw: string): string {
     .replace(/<think>[\s\S]*?<\/think>/gi, '\n')
     .replace(/<think>[\s\S]*$/gi, '\n')
     .replace(/\p{Extended_Pictographic}/gu, ' ')
-    .replace(/[\u200D\uFE0F\uFE0E]/g, ' ')
+    // Zero-width joiner and variation selectors: alternation, not a character
+    // class — ZWJ in a class trips no-misleading-character-class.
+    .replace(/\u200D|\uFE0F|\uFE0E/g, ' ')
     .replace(SMILEY, ' ')
     .replace(/\*/g, ' ');
 }

@@ -11,6 +11,20 @@
 
 import { defineConfig } from '@playwright/test';
 
+/**
+ * Absolute path to the fake-microphone WAV fixture (a short SAPI sentence
+ * plus trailing silence, e2e/fixtures/voice.wav). Derived from the config
+ * file's own URL — no Node types are available in this file (tsconfig has
+ * `"types": []`). Windows file URLs keep a leading slash before the drive
+ * letter; everything else is a plain POSIX path.
+ */
+function voiceFixturePath(): string {
+  const url = new URL('./e2e/fixtures/voice.wav', import.meta.url);
+  let path = decodeURIComponent(url.href).replace(/^file:\/\//, '');
+  if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
+  return path;
+}
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
@@ -23,8 +37,28 @@ export default defineConfig({
     timeout: 120_000,
   },
   projects: [
-    // The full suite — Chromium only.
-    { name: 'chromium' },
+    // The full suite — Chromium only. The media flags serve the ai spec's
+    // microphone test: Chromium's fake capture device plays the fixture WAV
+    // into getUserMedia, the autoplay policy lets the AudioContext resume
+    // without a user gesture, and the permission grant skips the prompt.
+    // They are inert for every other spec.
+    {
+      name: 'chromium',
+      use: {
+        permissions: ['microphone'],
+        launchOptions: {
+          args: [
+            '--use-fake-device-for-media-stream',
+            // Headless Chromium rejects getUserMedia with NotSupportedError
+            // unless the permission UI is faked too — verified by flag matrix
+            // probe, and the grant alone (use.permissions) does not help.
+            '--use-fake-ui-for-media-stream',
+            `--use-file-for-fake-audio-capture=${voiceFixturePath()}`,
+            '--autoplay-policy=no-user-gesture-required',
+          ],
+        },
+      },
+    },
     // Boot checks on the other engines; the same minimal spec, one each.
     { name: 'firefox-boot', use: { browserName: 'firefox' }, testMatch: 'boot.spec.ts' },
     { name: 'webkit-boot', use: { browserName: 'webkit' }, testMatch: 'boot.spec.ts' },
