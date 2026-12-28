@@ -29,6 +29,7 @@ import { TaskManagerGlue } from './apps/taskmanager/glue';
 import { CalculatorGlue } from './apps/calculator/glue';
 import { ImageViewerGlue } from './apps/imageviewer/glue';
 import { SnakeGlue } from './apps/snake/glue';
+import { TetrisGlue } from './apps/tetris/glue';
 import './styles/base.css';
 import './styles/desktop.css';
 import './styles/apps.css';
@@ -129,6 +130,8 @@ async function boot(): Promise<void> {
           return new ImageViewerGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
         case 'snake':
           return new SnakeGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'tetris':
+          return new TetrisGlue({ window: context.window });
         default:
           // Headless apps (spin) need no glue.
           return undefined;
@@ -140,6 +143,24 @@ async function boot(): Promise<void> {
   // waitForPageLoad.
   await waitForPageLoad();
   await desktop.mount();
+
+  // Invite links open inside the desktop: /?app=tetris&lobby=CODE. Windows
+  // restored during the mount above already saw the same parameters (their
+  // glue reads location.search at construction, because restore launches
+  // without args); this path covers apps that were not in the saved scene.
+  // Launch them with the lobby in the launch args, then clean the URL so a
+  // reload does not re-join the same lobby by accident.
+  const params = new URLSearchParams(window.location.search);
+  const appId = params.get('app');
+  if (appId !== null && getManifest(appId) !== undefined) {
+    const lobby = params.get('lobby');
+    try {
+      desktop.launch(appId, lobby === null ? undefined : { lobby });
+    } catch (error) {
+      console.error(`NovaOS could not open "${appId}" from the invite link`, error);
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  }
 
   // Feed fs watchers: the service tracks which pids watch which paths; the
   // bus event is turned into a per-process push on the 'fs' topic.

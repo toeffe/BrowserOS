@@ -25,4 +25,33 @@ export default tseslint.config(
       'no-console': 'off',
     },
   },
+  {
+    // Third-party vendor code: the vendored VibeTrisimo Tetris bundle under
+    // public/games/tetris/ is shipped as-is (see docs/DECISIONS.md), so the
+    // project's strictness rules are exempted for it. host-bridge.js lives in
+    // the same directory and matches this glob too, but it is written to
+    // satisfy every other rule regardless — the exemption is not used by it.
+    files: ['public/games/tetris/**/*.js'],
+    rules: {
+      // The bundle targets browsers without Node/TS context: browser globals
+      // are undeclared to ESLint's parser config.
+      'no-undef': 'off',
+      // Intentional expression-only statements (e.g. `bot.ready;`).
+      '@typescript-eslint/no-unused-expressions': 'off',
+      // Unused function parameters are part of the bundle's call signatures.
+      '@typescript-eslint/no-unused-vars': 'off',
+      // Intentional empty catch blocks guard optional teardown paths.
+      'no-empty': 'off',
+      // Assignments followed by reassignment appear in state machines.
+      'no-useless-assignment': 'off',
+      // `const self = this;` closures are the bundle's pattern.
+      '@typescript-eslint/no-this-alias': 'off',
+      // Large numeric literals are board/level constants.
+      'no-loss-of-precision': 'off',
+      // Regexes matching control chars parse game key bindings.
+      'no-control-regex': 'off',
+      // Direct `hasOwnProperty` usage is deliberate in the bundle.
+      'no-prototype-builtins': 'off',
+    },
+  },
 );

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>VibeTrisimo</title>
+<link rel="icon" href="./favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="./favicon.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="atmosphere" aria-hidden="true">
+    <div class="ember ember-a"></div>
+    <div class="ember ember-b"></div>
+    <div class="ember ember-c"></div>
+    <div class="vignette"></div>
+  </div>
+
+  <div class="lang-bar" role="group" aria-label="Language">
+    <button type="button" id="btnLangDa" class="lang-btn" data-lang="da">DA</button>
+    <button type="button" id="btnLangEn" class="lang-btn" data-lang="en">EN</button>
+    <label class="flashy-toggle" title="Effects">
+      <input id="chkFlashy" type="checkbox" checked>
+      <span data-i18n="flashyFx">FX</span>
+    </label>
+    <button type="button" id="btnMute" class="mute-btn" aria-pressed="false" data-i18n-aria="muteToggle" aria-label="Mute audio" title="Mute">
+      <span class="mute-label" data-i18n="mute">Mute</span>
+    </button>
+  </div>
+
+  <canvas id="fxLayer" aria-hidden="true"></canvas>
+
+  <h1 class="title">VibeTrisimo</h1>
+  <p class="subtitle" data-i18n="subtitle">Tetris battle</p>
+
+  <div id="menu" class="panel stone-tablet">
+    <span class="panel-corners" aria-hidden="true"></span>
+    <input id="menuName" class="name-input" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" data-i18n-placeholder="namePh" data-i18n-aria="yourName" placeholder="Name" aria-label="Your name">
+    <h3 class="settings-section" data-i18n="modesTitle">Solo modes</h3>
+    <div id="modePicker" class="mode-picker" role="radiogroup" aria-label="Game mode">
+      <button type="button" class="mode-btn" data-mode="marathon" aria-pressed="true">
+        <span class="mode-name" data-i18n="modeMarathon">Marathon</span>
+        <span class="mode-desc" data-i18n="modeMarathonDesc">Endless · rising speed</span>
+      </button>
+      <button type="button" class="mode-btn" data-mode="sprint" aria-pressed="false">
+        <span class="mode-name" data-i18n="modeSprint">Sprint</span>
+        <span class="mode-desc" data-i18n="modeSprintDesc">Clear 40 lines</span>
+      </button>
+      <button type="button" class="mode-btn" data-mode="ultra" aria-pressed="false">
+        <span class="mode-name" data-i18n="modeUltra">Ultra</span>
+        <span class="mode-desc" data-i18n="modeUltraDesc">2 min · max score</span>
+      </button>
+      <button type="button" class="mode-btn" data-mode="zen" aria-pressed="false">
+        <span class="mode-name" data-i18n="modeZen">Zen</span>
+        <span class="mode-desc" data-i18n="modeZenDesc">Practice · no top-out</span>
+      </button>
+    </div>
+    <button id="btnSolo" type="button" data-i18n="playSolo">Play</button>
+    <h3 class="settings-section" data-i18n="versusTitle">Versus</h3>
+    <button id="btnHost" class="secondary" data-i18n="hostGame">Host game</button>
+    <button id="btnJoin" class="secondary" data-i18n="joinGame">Join game</button>
+    <button id="btnSettings" class="secondary" type="button" data-i18n="settings">Settings</button>
+    <p id="menuStatus" class="hint menu-status" hidden></p>
+    <p class="hint" data-i18n="menuHint">Up to 8 players in versus.</p>
+  </div>
+
+  <div id="settings" class="panel stone-tablet settings-panel overlay-panel" hidden>
+    <span class="panel-corners" aria-hidden="true"></span>
+    <div class="settings-scroll">
+      <h2 class="settings-title" data-i18n="settingsTitle">Settings</h2>
+
+      <details class="settings-fold">
+        <summary class="settings-fold-toggle">
+          <span data-i18n="audioTitle">Audio</span>
+        </summary>
+        <div class="settings-fold-body">
+          <label class="setting-slider">
+            <span data-i18n="volMaster">Master</span>
+            <input id="rngMaster" type="range" min="0" max="100" step="1" value="72">
+            <output id="outMaster" for="rngMaster">72</output>
+          </label>
+          <label class="setting-slider">
+            <span data-i18n="volMusic">Background music</span>
+            <input id="rngMusic" type="range" min="0" max="100" step="1" value="28">
+            <output id="outMusic" for="rngMusic">28</output>
+          </label>
+          <label class="setting-slider">
+            <span data-i18n="volSfx">SFX</span>
+            <input id="rngSfx" type="range" min="0" max="100" step="1" value="78">
+            <output id="outSfx" for="rngSfx">78</output>
+          </label>
+          <p class="hint" data-i18n="audioHint">Background music from audio/bgm.mp3 · SFX are synthesized in-browser.</p>
+        </div>
+      </details>
+
+      <details class="settings-fold">
+        <summary class="settings-fold-toggle">
+          <span data-i18n="controlsTitle">Controls</span>
+        </summary>
+        <div class="settings-fold-body">
+          <label class="setting-slider">
+            <span data-i18n="dasLabel" data-i18n-title="dasHint" class="has-tip" title="Delayed Auto Shift — how long you hold Left/Right before the piece starts repeating sideways.">DAS (ms)</span>
+            <input id="rngDas" type="range" min="50" max="400" step="10" value="160">
+            <output id="outDas" for="rngDas">160</output>
+          </label>
+          <label class="setting-slider">
+            <span data-i18n="arrLabel" data-i18n-title="arrHint" class="has-tip" title="Auto Repeat Rate — how fast the piece keeps moving sideways after DAS kicks in. 0 = instant.">ARR (ms)</span>
+            <input id="rngArr" type="range" min="0" max="200" step="5" value="50">
+            <output id="outArr" for="rngArr">50</output>
+          </label>
+          <label class="setting-slider">
+            <span data-i18n="softLabel">Soft drop (ms)</span>
+            <input id="rngSoft" type="range" min="10" max="200" step="5" value="40">
+            <output id="outSoft" for="rngSoft">40</output>
+          </label>
+          <label class="setting-check">
+            <input id="chkShake" type="checkbox" checked>
+            <span data-i18n="shakeLabel">Screen shake</span>
+          </label>
+          <label class="setting-check">
+            <input id="chkColorblind" type="checkbox">
+            <span data-i18n="colorblindLabel">Colorblind piece patterns</span>
+          </label>
+          <label class="setting-slider">
+            <span data-i18n="gridOpacityLabel">Board grid</span>
+            <input id="rngGrid" type="range" min="0" max="40" step="1" value="16">
+            <output id="outGrid" for="rngGrid">16</output>
+          </label>
+          <p class="hint" data-i18n="settingsHint">Lower DAS/ARR = snappier movement. Soft drop is auto-repeat while held.</p>
+        </div>
+      </details>
+
+      <details class="settings-fold">
+        <summary class="settings-fold-toggle">
+          <span data-i18n="bindsTitle">Key bindings</span>
+        </summary>
+        <div class="settings-fold-body">
+          <div id="bindList" class="bind-list"></div>
+          <button id="btnResetBinds" class="secondary" type="button" data-i18n="resetBinds">Reset keys</button>
+        </div>
+      </details>
+    </div>
+    <button id="btnSettingsBack" class="secondary settings-back" type="button" data-i18n="back">Back</button>
+  </div>
+
+  <div id="pause" class="panel stone-tablet overlay-panel" hidden>
+    <span class="panel-corners" aria-hidden="true"></span>
+    <h2 class="settings-title" id="pauseTitle" data-i18n="paused">Paused</h2>
+    <p id="pauseHint" class="hint" hidden></p>
+    <button id="btnResume" type="button" data-i18n="resume">Resume</button>
+    <button id="btnPauseSettings" class="secondary" type="button" data-i18n="settings">Settings</button>
+    <button id="btnPauseMenu" class="secondary" type="button" data-i18n="menu">Menu</button>
+  </div>
+
+  <div id="results" class="panel stone-tablet overlay-panel results-panel" hidden>
+    <span class="panel-corners" aria-hidden="true"></span>
+    <h2 class="settings-title" id="resultsTitle">Results</h2>
+    <ul class="results-stats" id="resultsStats"></ul>
+    <p id="resultsHint" class="hint rematch-hint"></p>
+    <button id="btnResultsAgain" type="button" data-i18n="playAgain">Play again</button>
+    <button id="btnResultsMenu" class="secondary" type="button" data-i18n="leave">Leave</button>
+  </div>
+
+  <div id="netPanel" class="panel stone-tablet" hidden>
+    <span class="panel-corners" aria-hidden="true"></span>
+    <p id="netLabel" class="hint"></p>
+    <div id="roomCode" class="room-code" hidden>·····</div>
+    <button id="btnCopy" type="button" hidden data-i18n="copyCode">Copy invite</button>
+    <input id="netIn" type="text" maxlength="5" autocomplete="off" spellcheck="false" data-i18n-placeholder="codePh" placeholder="Code" hidden>
+    <button id="btnNetGo" type="button" hidden data-i18n="join">Join</button>
+    <p id="netStatus" class="hint"></p>
+    <button id="btnNetBack" class="secondary" type="button" data-i18n="back">Back</button>
+  </div>
+
+  <div id="lobby" class="panel stone-tablet lobby-panel" hidden>
+    <span class="panel-corners" aria-hidden="true"></span>
+    <h2 class="settings-title" data-i18n="lobbyTitle">Lobby</h2>
+    <div class="lobby-session">
+      <div id="lobbyCode" class="room-code" data-i18n-aria="roomCode" aria-label="Room code">·····</div>
+      <button id="btnCopyLobby" type="button" data-i18n="copyCode">Copy invite</button>
+      <p id="lobbyConn" class="hint lobby-conn" aria-live="polite"></p>
+    </div>
+    <input id="lobbyName" class="name-input" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" data-i18n-placeholder="namePh" data-i18n-aria="yourName" placeholder="Name" aria-label="Your name">
+    <ul id="rosterList" class="roster"></ul>
+    <p id="lobbyStatus" class="hint"></p>
+    <p id="lobbyMode" class="hint lobby-mode" data-i18n="versusLobby">Versus battle</p>
+    <div id="lobbySettingsSummary" class="lobby-settings-summary hint" hidden></div>
+    <details id="lobbySettings" class="lobby-settings" hidden>
+      <summary class="lobby-settings-toggle">
+        <span data-i18n="matchSettings">Match settings</span>
+        <span id="lobbySettingsPeek" class="lobby-settings-peek" aria-hidden="true"></span>
+      </summary>
+      <div class="lobby-settings-body">
+        <label id="matchModeRow" class="setting-row">
+          <span data-i18n="matchMode">Match mode</span>
+          <select id="selMatchMode">
+            <option value="versus" data-i18n="modeVersus" selected>Versus</option>
+            <option value="sprint" data-i18n="modeSprint">Sprint</option>
+            <option value="ultra" data-i18n="modeUltra">Ultra</option>
+          </select>
+        </label>
+        <label id="dropSpeedRow" class="setting-row">
+          <span data-i18n="dropSpeed">Drop speed</span>
+          <select id="selDropSpeed">
+            <option value="slow" data-i18n="dropSlow">Slow</option>
+            <option value="normal" data-i18n="dropNormal" selected>Normal</option>
+            <option value="fast" data-i18n="dropFast">Fast</option>
+            <option value="turbo" data-i18n="dropTurbo">Turbo</option>
+            <option value="insane" data-i18n="dropInsane">Insane</option>
+            <option value="ninja" data-i18n="dropNinja">Ninja</option>
+          </select>
+        </label>
+        <label id="garbageTargetRow" class="setting-row">
+          <span data-i18n="garbageTarget">Who gets garbage</span>
+          <select id="selGarbageTarget">
+            <option value="clockwise" data-i18n="targetClockwise" selected>Always the next player</option>
+            <option value="random" data-i18n="targetRandom">Anyone still alive</option>
+            <option value="neighbors" data-i18n="targetNeighbors">Only left or right</option>
+          </select>
+        </label>
+        <label id="speedRampRow" class="setting-row">
+          <span data-i18n="speedRamp">Speed increases over time</span>
+          <select id="selSpeedRamp">
+            <option value="on" data-i18n="optOn" selected>On</option>
+            <option value="off" data-i18n="optOff">Off</option>
+          </select>
+        </label>
+        <label id="powerUpsRow" class="setting-row">
+          <span data-i18n="powerUps">Relics (power-ups)</span>
+          <select id="selPowerUps">
+            <option value="off" data-i18n="optOff" selected>Off</option>
+            <option value="on" data-i18n="optOn">On</option>
+          </select>
+        </label>
+      </div>
+    </details>
+    <button id="btnReady" type="button" data-i18n="ready">Ready</button>
+    <button id="btnStart" type="button" hidden disabled data-i18n="startMatch">Start</button>
+    <button id="btnLobbyLeave" class="secondary" type="button" data-i18n="leave">Leave</button>
+  </div>
+
+  <div id="game" hidden>
+    <div id="boards" class="boards"></div>
+    <p class="hint" id="ctrlHint"></p>
+    <button id="btnAgain" class="secondary" type="button" hidden data-i18n="playAgain">Play again</button>
+    <button id="btnMenu" class="secondary" type="button" data-i18n="leave">Leave</button>
+
+    <div id="pads" class="pads">
+      <div class="pad" data-who="0">
+        <span class="pad-tag" id="padTag0">You</span>
+        <div class="pad-grid">
+          <button type="button" data-act="left">◀</button>
+          <button type="button" data-act="rotCcw" data-i18n="rotCcw">↺</button>
+          <button type="button" data-act="right">▶</button>
+          <button type="button" data-act="soft">▼</button>
+          <button type="button" data-act="rotCw" data-i18n="rotCw">↻</button>
+          <button type="button" data-act="hard">⬇</button>
+          <button type="button" data-act="hold" data-i18n="hold">Keep</button>
+          <button type="button" data-act="power" data-i18n="useRelic">Use</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="banner" hidden></div>
+  <div id="countdown" hidden aria-live="assertive"></div>
+  <script src="./peerjs.min.js"></script>
+  <script src="./audio.js"></script>
+  <script src="./app.js"></script>
+  <script src="./bot.js"></script>
+  <!-- NovaOS host bridge (ours, not vendored): desktop glue talks to the game
+       through same-origin postMessage commands handled here. -->
+  <script src="./host-bridge.js"></script>
+</body>
+</html>

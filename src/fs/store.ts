@@ -196,7 +196,10 @@ export class IndexedDbStore implements FsStore {
     await this.run([KV_STORE], 'readonly', (tx) => {
       const request = tx.objectStore(KV_STORE).get(key);
       request.onsuccess = () => {
-        value = request.result ?? null;
+        // Records are stored as { key, value } (keyPath "key"); callers get
+        // the value itself, matching MemoryStore's contract.
+        const record = request.result as { value?: unknown } | undefined;
+        value = record === undefined ? null : (record.value ?? null);
       };
     });
     return value;

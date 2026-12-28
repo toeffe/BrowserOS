@@ -142,6 +142,26 @@ export const SNAKE_MANIFEST: AppManifest = {
   permissions: [],
 };
 
+export const TETRIS_MANIFEST: AppManifest = {
+  id: 'tetris',
+  name: 'VibeTrisimo',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M3 3h6v6H3z"/>' +
+    '<path d="M9 3h6v12h-6z"/>' +
+    '<path d="M15 9h6v6h-6z"/>' +
+    '<path d="M3 15h6v6H3z"/>' +
+    '</svg>',
+  description:
+    'The classic block-stacking game: four solo modes (marathon, sprint, ' +
+    'ultra, zen) plus multiplayer rooms with invite links. Play with the ' +
+    'keyboard or the on-screen touch pads.',
+  keywords: ['tetris', 'game', 'multiplayer', 'blocks', 'arcade', 'puzzle'],
+  permissions: [],
+  defaultSize: { w: 960, h: 720 },
+  singleInstance: true,
+};
+
 const MANIFESTS: Record<string, AppManifest> = {
   spin: SPIN_MANIFEST,
   terminal: TERMINAL_MANIFEST,
@@ -152,6 +172,7 @@ const MANIFESTS: Record<string, AppManifest> = {
   calculator: CALCULATOR_MANIFEST,
   imageviewer: IMAGEVIEWER_MANIFEST,
   snake: SNAKE_MANIFEST,
+  tetris: TETRIS_MANIFEST,
 };
 
 export function getManifest(appId: string): AppManifest | undefined {
@@ -186,6 +207,8 @@ export function createAppWorker(appId: string): Worker {
       return new Worker(new URL('./imageviewer/index.ts', import.meta.url), { type: 'module' });
     case 'snake':
       return new Worker(new URL('./snake/index.ts', import.meta.url), { type: 'module' });
+    case 'tetris':
+      return new Worker(new URL('./tetris/index.ts', import.meta.url), { type: 'module' });
     default:
       throw new Error(`no worker module is registered for app "${appId}"`);
   }
