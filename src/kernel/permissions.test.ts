@@ -25,6 +25,8 @@ const ALL_CAPS: Capability[] = [
   'storage.admin',
   'ui.dialog',
   'ui.launch',
+  'ui.windows',
+  'ui.appearance',
 ];
 
 function manifestWith(permissions: Capability[]): AppManifest {
@@ -98,6 +100,19 @@ describe('checkCall', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.missing).toEqual(['notify']);
   });
+
+  it('window control needs ui.windows; appearance needs ui.appearance', () => {
+    const uiAppsOnly = manifestWith(['ui.dialog', 'ui.launch']);
+    const windowsDenied = checkCall(uiAppsOnly, 'ui.windows', SYSCALL_PERMISSIONS['ui.windows']);
+    expect(windowsDenied.ok).toBe(false);
+    if (!windowsDenied.ok) expect(windowsDenied.missing).toEqual(['ui.windows']);
+    const appearanceDenied = checkCall(uiAppsOnly, 'ui.appearance', SYSCALL_PERMISSIONS['ui.appearance']);
+    expect(appearanceDenied.ok).toBe(false);
+    if (!appearanceDenied.ok) expect(appearanceDenied.missing).toEqual(['ui.appearance']);
+    // The control method itself shares the capability.
+    expect(checkCall(manifestWith(['ui.windows']), 'ui.window', SYSCALL_PERMISSIONS['ui.window']).ok).toBe(true);
+    expect(checkCall(manifestWith(['ui.launch']), 'ui.apps', SYSCALL_PERMISSIONS['ui.apps']).ok).toBe(true);
+  });
 });
 
 describe('syscall table consistency', () => {
@@ -127,6 +142,10 @@ describe('syscall table consistency', () => {
       'storage.reset',
       'ui.confirm',
       'ui.open',
+      'ui.apps',
+      'ui.windows',
+      'ui.window',
+      'ui.appearance',
     ];
     expect(SYSCALL_METHODS).toEqual(expected);
   });

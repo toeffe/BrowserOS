@@ -14,7 +14,9 @@ export type Capability =
   | 'storage'
   | 'storage.admin'
   | 'ui.dialog'
-  | 'ui.launch';
+  | 'ui.launch'
+  | 'ui.windows'
+  | 'ui.appearance';
 
 export interface FileMeta {
   type: 'file' | 'dir';
@@ -55,6 +57,10 @@ export interface AppManifest {
   description: string;
   keywords: string[];
   permissions: Capability[];
+  /** Preferred window size (CSS pixels) used when the desktop launches this app. */
+  defaultSize?: { w: number; h: number };
+  /** Launching again focuses (and restores) the existing window instead of spawning. */
+  singleInstance?: boolean;
 }
 
 export interface NotifyNotification {
@@ -62,6 +68,22 @@ export interface NotifyNotification {
   message: string;
   level: 'info' | 'warn' | 'error';
 }
+
+/** Desktop theme mode. Canonical home: the ui.appearance syscall reports it. */
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+/** One open window as reported by the `ui.windows` syscall. */
+export interface UiWindowInfo {
+  pid: number;
+  appId: string;
+  /** Window title (the app's display name). */
+  title: string;
+  minimized: boolean;
+  maximized: boolean;
+}
+
+/** Window actions accepted by the `ui.window` syscall. */
+export type UiWindowAction = 'focus' | 'minimize' | 'maximize' | 'restore' | 'close' | 'snapLeft' | 'snapRight';
 
 /** A method that takes no arguments. */
 export type NoArgs = Record<string, never>;
@@ -98,7 +120,11 @@ export interface SyscallTable {
   'storage.usage': SyscallSpec<NoArgs, { usage: number; quota: number; reported: boolean }, 'storage'>;
   'storage.reset': SyscallSpec<NoArgs, { ok: boolean }, 'storage.admin'>;
   'ui.confirm': SyscallSpec<{ title: string; message: string; confirmLabel?: string; cancelLabel?: string }, { confirmed: boolean }, 'ui.dialog'>;
-  'ui.open': SyscallSpec<{ appId: string }, { ok: boolean }, 'ui.launch'>;
+  'ui.open': SyscallSpec<{ appId: string; args?: Record<string, unknown> }, { pid: number }, 'ui.launch'>;
+  'ui.apps': SyscallSpec<NoArgs, { apps: string[] }, 'ui.launch'>;
+  'ui.windows': SyscallSpec<NoArgs, { windows: UiWindowInfo[] }, 'ui.windows'>;
+  'ui.window': SyscallSpec<{ pid: number; action: UiWindowAction }, { ok: boolean }, 'ui.windows'>;
+  'ui.appearance': SyscallSpec<{ theme?: ThemeMode; wallpaper?: string }, { theme: ThemeMode; wallpaper: string }, 'ui.appearance'>;
 }
 
 export type SysMethod = keyof SyscallTable;
@@ -133,6 +159,10 @@ export const SYSCALL_PERMISSIONS: { [K in SysMethod]: PermissionSpec } = {
   'storage.reset': 'storage.admin',
   'ui.confirm': 'ui.dialog',
   'ui.open': 'ui.launch',
+  'ui.apps': 'ui.launch',
+  'ui.windows': 'ui.windows',
+  'ui.window': 'ui.windows',
+  'ui.appearance': 'ui.appearance',
 };
 
 export const SYSCALL_METHODS = Object.keys(SYSCALL_PERMISSIONS) as SysMethod[];

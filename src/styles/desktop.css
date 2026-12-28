@@ -69,6 +69,10 @@ html[data-theme='dark'] {
      clicks itself, so desktop icons and the empty-desktop surface underneath
      stay reachable. Each window opts back in with pointer-events: auto. */
   pointer-events: none;
+  /* Stacking isolation: windows raise themselves with increasing z-index, but
+     that ladder stays inside this layer, so the chrome bands (menus, toasts,
+     calendar — z-index 30+) always paint above every window. */
+  isolation: isolate;
 }
 
 /* ----------------------------------------------------------------- windows */

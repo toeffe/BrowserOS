@@ -20,6 +20,7 @@
 import type { EventBus } from '../kernel/bus';
 import type { Kernel } from '../kernel/kernel';
 import type { UiService } from '../services/ui';
+import type { UiWindowAction, UiWindowInfo } from '../kernel/syscalls';
 import type { AppManifest } from '../kernel/syscalls';
 import type { WindowRect, WindowBounds, WindowHooks } from './window';
 import type { MenuItem } from './menu';
@@ -108,6 +109,8 @@ export class Desktop {
   private readonly windows = new Map<number, OpenWindow>();
   /** Most-recently-focused pids first; the last entry is the focused window. */
   private readonly focusStack: number[] = [];
+  /** Monotonic z-index counter: raising a window never re-appends it. */
+  private zTop = 0;
 
   private wallpaper!: HTMLElement;
   private layer!: HTMLElement;
@@ -213,8 +216,14 @@ export class Desktop {
     // ------------------------------------------------------------ services
     this.ui.attach({
       confirm: (spec) => this.dialog.confirm(spec),
-      open: (appId) => {
-        this.launch(appId);
+      open: (appId, args) => this.launch(appId, args),
+      apps: () => listManifests().map((manifest) => manifest.id),
+      windows: () => this.windowInfos(),
+      windowControl: (pid, action) => this.windowControl(pid, action),
+      appearance: () => ({ theme: this.appearance.themeMode(), wallpaper: this.appearance.wallpaperId() }),
+      setAppearance: (change) => {
+        if (change.theme !== undefined) this.appearance.setTheme(change.theme);
+        if (change.wallpaper !== undefined) this.appearance.setWallpaper(change.wallpaper);
       },
     });
 
@@ -369,6 +378,51 @@ export class Desktop {
     return this.windows.get(pid)?.window;
   }
 
+  /** Snapshot of the open windows (the `ui.windows` syscall reports this). */
+  windowInfos(): UiWindowInfo[] {
+    return [...this.windows.values()].map((open) => ({
+      pid: open.pid,
+      appId: open.manifest.id,
+      title: open.manifest.name,
+      minimized: open.window.isMinimized(),
+      maximized: open.window.isMaximized(),
+    }));
+  }
+
+  /**
+   * Drive one window; false when no window belongs to the pid. Focus also
+   * un-minimizes, like clicking the taskbar entry does.
+   */
+  windowControl(pid: number, action: UiWindowAction): boolean {
+    const open = this.windows.get(pid);
+    if (open === undefined) return false;
+    switch (action) {
+      case 'focus':
+        if (open.window.isMinimized()) open.window.restore();
+        this.touchFocus(pid);
+        open.window.element.focus({ preventScroll: true });
+        return true;
+      case 'minimize':
+        open.window.minimize();
+        return true;
+      case 'maximize':
+        open.window.maximize();
+        return true;
+      case 'restore':
+        open.window.restoreFully();
+        return true;
+      case 'close':
+        this.closeProcess(pid);
+        return true;
+      case 'snapLeft':
+        open.window.snapLeft();
+        return true;
+      case 'snapRight':
+        open.window.snapRight();
+        return true;
+    }
+  }
+
   /**
    * Launch an installed app and open its window. Returns the pid. `args` are
    * launch arguments (e.g. `{ path: '/home/user/notes.txt' }`) delivered to
@@ -379,6 +433,17 @@ export class Desktop {
   launch(appId: string, args?: Record<string, unknown>): number {
     const manifest = getManifest(appId);
     if (manifest === undefined) throw new Error(`no app is installed with id "${appId}"`);
+    // singleInstance apps: focus (and un-minimize) the existing window instead
+    // of spawning a second process.
+    if (manifest.singleInstance === true) {
+      for (const open of this.windows.values()) {
+        if (open.manifest.id !== appId) continue;
+        if (open.window.isMinimized()) open.window.restore();
+        this.touchFocus(open.pid);
+        open.window.element.focus({ preventScroll: true });
+        return open.pid;
+      }
+    }
     const offset = this.windows.size % CASCADE_COLS;
     // Spawn clear of the desktop icon column (which ends around x=112): a
     // window that covers the shortcuts makes them unclickable, the way a real
@@ -386,8 +451,8 @@ export class Desktop {
     const rect: WindowRect = {
       x: 148 + offset * CASCADE_STEP,
       y: 56 + offset * CASCADE_STEP,
-      w: DEFAULT_W,
-      h: DEFAULT_H,
+      w: manifest.defaultSize?.w ?? DEFAULT_W,
+      h: manifest.defaultSize?.h ?? DEFAULT_H,
     };
     const pid = this.kernel.spawn(manifest, args);
     const win = new AppWindow(pid, manifest, rect, this.hooksFor(pid), () => this.bounds());
@@ -407,13 +472,14 @@ export class Desktop {
       hung: false,
     };
     this.layer.append(win.element);
+    this.raise(win.element);
     this.windows.set(pid, open);
     this.focusStack.push(pid);
     this.updateTaskbar();
     this.scheduleLayout();
     // A launched app owns the keyboard, like a real OS would. The window is
-    // already topmost, so the focus event's touchFocus call skips the
-    // (focus-stealing) re-append.
+    // already topmost (z-ladder), so the focus event's touchFocus only moves
+    // the focus stack — no detach, no iframe reload.
     win.element.focus({ preventScroll: true });
     return pid;
   }
@@ -454,16 +520,18 @@ export class Desktop {
     const index = this.focusStack.indexOf(pid);
     if (index !== -1) this.focusStack.splice(index, 1);
     this.focusStack.push(pid);
-    // Re-append: later siblings paint on top, which is our z-order. Skip the
-    // move when the window is already topmost — re-appending a *focused*
-    // element detaches it from the DOM, and a detached element loses focus
-    // (it falls back to <body>). That matters here because the window's own
-    // focus listener calls this same method: an unconditional re-append would
-    // immediately unfocus the window we just focused.
-    if (this.layer.lastElementChild !== open.window.element) {
-      this.layer.append(open.window.element);
-    }
+    // Raise via z-index, not DOM order: re-appending the element would detach
+    // it, reloading any iframe inside (losing its state) and dropping focus.
+    // The layer has `isolation: isolate`, so this ladder never escapes above
+    // the chrome bands.
+    this.raise(open.window.element);
     this.updateTaskbar();
+  }
+
+  /** Give an element the next z-index in the ladder (highest = topmost). */
+  private raise(element: HTMLElement): void {
+    this.zTop += 1;
+    element.style.zIndex = String(this.zTop);
   }
 
   private focusFromTaskbar(pid: number): void {
@@ -601,6 +669,7 @@ export class Desktop {
     for (const open of this.windows.values()) open.window.detach();
     this.windows.clear();
     this.focusStack.length = 0;
+    this.zTop = 0;
     this.root.replaceChildren();
   }
 }

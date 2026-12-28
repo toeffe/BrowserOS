@@ -23,6 +23,8 @@ const ALL_CAPS: Capability[] = [
   'storage.admin',
   'ui.dialog',
   'ui.launch',
+  'ui.windows',
+  'ui.appearance',
 ];
 
 function manifestWith(permissions: Capability[], id = 'test-app'): Manifest {
@@ -188,6 +190,34 @@ describe('gateway dispatch', () => {
     release?.();
     const outcome = await pending;
     expect(outcome.ok).toBe(true);
+    expect(gateway.pendingCalls()).toBe(0);
+  });
+
+  it('ui.confirm is exempt from the deadline: it waits on a human, not a timer', async () => {
+    let release: (() => void) | undefined;
+    const ui = fakeService(() => new Promise<unknown>((resolve) => {
+      release = () => resolve({ confirmed: true });
+    }));
+    const gateway = makeGateway({ services: { ui }, deadlineMs: 40 });
+    const pending = gateway.call(context(), 21, 'ui.confirm', { title: 't', message: 'm' });
+    // Sit well past the deadline: the call must still be in flight, not dead.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(gateway.pendingCalls()).toBe(1);
+    release?.();
+    const outcome = await pending;
+    expect(outcome.ok).toBe(true);
+    expect(gateway.pendingCalls()).toBe(0);
+  });
+
+  it('the deadline still applies to every other service method', async () => {
+    const ui = fakeService(() => new Promise<never>(() => {})); // never resolves
+    const gateway = makeGateway({ services: { ui }, deadlineMs: 40 });
+    const outcome = await gateway.call(context(), 22, 'ui.apps', {});
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe('EIO');
+      expect(outcome.error.message).toContain('deadline');
+    }
     expect(gateway.pendingCalls()).toBe(0);
   });
 });

@@ -104,7 +104,11 @@ export class Gateway {
           if (service === null) {
             return failure('ENOSYS', `no service is mounted for "${method}"`);
           }
-          value = await this.withDeadline(service.handle(method, params, context), method);
+          // ui.confirm waits on a human; a deadline would answer for them.
+          // Every other call keeps the deadline — a wedged service can never
+          // block a process forever.
+          const call = service.handle(method, params, context);
+          value = method === 'ui.confirm' ? await call : await this.withDeadline(call, method);
           break;
         }
       }

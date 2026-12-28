@@ -9,6 +9,9 @@
 
 import { EventBus } from './kernel/bus';
 import { Kernel } from './kernel/kernel';
+import type { SyscallOutcome } from './kernel/gateway';
+import type { ProcessInfo, UiWindowInfo } from './kernel/syscalls';
+import { getManifest } from './apps/registry';
 import { FsService } from './fs/service';
 import { IndexedDbStore } from './fs/store';
 import { NotifyService } from './services/notify';
@@ -44,6 +47,27 @@ function waitForPageLoad(): Promise<void> {
   return new Promise<void>((resolve) => {
     window.addEventListener('load', () => resolve(), { once: true });
   });
+}
+
+/**
+ * The dev/test automation API (`window.novaos`): launch apps, list
+ * processes and windows, and issue syscalls *as a given installed manifest*
+ * — the gateway's real permission checks apply, so tests can assert both
+ * success and EPERM. Excluded from production builds (see the gate below).
+ */
+interface NovaosBridge {
+  /** Launch an installed app; returns its pid. */
+  launch(appId: string, args?: Record<string, unknown>): number;
+  /** Snapshot of the process table. */
+  processes(): ProcessInfo[];
+  /** Snapshot of the open windows. */
+  windows(): UiWindowInfo[];
+  /**
+   * Issue one syscall as the named app's manifest. Resolves to the gateway
+   * outcome (`{ok, value}` or `{ok: false, error}`); throws only for unknown
+   * app ids.
+   */
+  call(appId: string, method: string, params: Record<string, unknown>): Promise<SyscallOutcome>;
 }
 
 async function boot(): Promise<void> {
@@ -125,8 +149,23 @@ async function boot(): Promise<void> {
     }
   });
 
-  // Boot finished. (Phase 6 will register the window.novaos automation API
-  // and the service worker here.)
+  // The automation API. Present only in dev and test builds; production
+  // builds must not expose it (the Playwright suite asserts its absence).
+  if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+    let callSeq = 0;
+    const bridge: NovaosBridge = {
+      launch: (appId, args) => desktop.launch(appId, args),
+      processes: () => kernel.snapshot(),
+      windows: () => desktop.windowInfos(),
+      async call(appId, method, params) {
+        const manifest = getManifest(appId);
+        if (manifest === undefined) throw new Error(`no app is installed with id "${appId}"`);
+        callSeq += 1;
+        return kernel.callAs(manifest, callSeq, method, params);
+      },
+    };
+    Object.defineProperty(window, 'novaos', { value: bridge, configurable: true });
+  }
   console.warn('NovaOS desktop is up.');
 }
 

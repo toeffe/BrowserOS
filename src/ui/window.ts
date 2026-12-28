@@ -175,6 +175,12 @@ export class AppWindow {
     }
   }
 
+  /** Hide the window; idempotent (the `ui.window` syscall uses this). */
+  minimize(): void {
+    if (this.minimized) return;
+    this.toggleMinimize();
+  }
+
   toggleMaximize(): void {
     const bounds = this.boundsProvider();
     if (this.maximized) {
@@ -189,6 +195,39 @@ export class AppWindow {
     }
     this.element.dataset.maximized = this.maximized ? 'true' : 'false';
     this.hooks.onStateChanged();
+  }
+
+  /** Fill the desktop area; idempotent (the `ui.window` syscall uses this). */
+  maximize(): void {
+    if (this.maximized) return;
+    this.toggleMaximize();
+  }
+
+  /**
+   * "Restore": undo minimize *and* maximize. The syscall's `restore` action
+   * means "back to normal", not just "unhide".
+   */
+  restoreFully(): void {
+    if (this.minimized) this.restore();
+    if (this.maximized) this.toggleMaximize();
+    this.hooks.onStateChanged();
+  }
+
+  /** Snap to the left half of the desktop area (same rect as drag-snap). */
+  snapLeft(): void {
+    const bounds = this.boundsProvider();
+    this.setRect({ x: bounds.left, y: bounds.top, w: Math.floor(bounds.width / 2), h: bounds.height });
+  }
+
+  /** Snap to the right half of the desktop area (same rect as drag-snap). */
+  snapRight(): void {
+    const bounds = this.boundsProvider();
+    this.setRect({
+      x: bounds.left + Math.ceil(bounds.width / 2),
+      y: bounds.top,
+      w: Math.floor(bounds.width / 2),
+      h: bounds.height,
+    });
   }
 
   /** Move/resize the window, clamped into the desktop area. */

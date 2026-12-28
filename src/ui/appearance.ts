@@ -6,8 +6,11 @@
 // surface — no image assets, fully offline.
 
 import type { FsStore } from '../fs/store';
+import type { ThemeMode } from '../kernel/syscalls';
 
-export type ThemeMode = 'system' | 'light' | 'dark';
+// ThemeMode lives in kernel/syscalls.ts (the ui.appearance syscall reports
+// it); re-exported here so existing consumers keep importing from appearance.
+export type { ThemeMode };
 
 const APPEARANCE_KEY = 'appearance';
 

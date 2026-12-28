@@ -11,7 +11,7 @@
 import { AppHost, type AppHandle } from './app-host';
 import type { EventBus } from './bus';
 import { SyscallError } from './errors';
-import { Gateway, type CallContext, type KernelFacade } from './gateway';
+import { Gateway, type CallContext, type KernelFacade, type SyscallOutcome } from './gateway';
 import { getManifest } from '../apps/registry';
 import type { AppManifest, ProcessInfo, ProcessState } from './syscalls';
 import type { KernelServices } from './services';
@@ -141,6 +141,16 @@ export class Kernel {
     );
     this.bus.emit('process:started', { pid, owner: 'user' });
     return pid;
+  }
+
+  /**
+   * Dispatch one syscall on behalf of an arbitrary manifest, outside any
+   * process. The dev/test shell bridge (`window.novaos`) uses this so tests
+   * can drive syscalls with real permission checks; pid 0 marks the caller as
+   * the shell, not an app.
+   */
+  callAs(manifest: AppManifest, callId: number, method: string, params: Record<string, unknown>): Promise<SyscallOutcome> {
+    return this.gateway.call({ pid: 0, manifest }, callId, method, params);
   }
 
   /**
