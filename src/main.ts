@@ -170,6 +170,23 @@ async function boot(): Promise<void> {
     }
   });
 
+  // The service worker, production builds only: GitHub Pages cannot send
+  // COOP/COEP headers, so sw.js adds them to every response and asks for one
+  // reload after the first install (the sessionStorage flag makes that a
+  // single reload per tab — never a loop). The e2e `--mode test` builds
+  // keep the worker out: they run against `vite preview`, which sends the
+  // headers itself, and must not reload under test.
+  if (import.meta.env.MODE === 'production' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+      const data = event.data as { type?: unknown } | undefined;
+      if (data?.type === 'novaos-sw-ready' && sessionStorage.getItem('novaos-sw-reloaded') === null) {
+        sessionStorage.setItem('novaos-sw-reloaded', '1');
+        window.location.reload();
+      }
+    });
+    void navigator.serviceWorker.register('/sw.js');
+  }
+
   // The automation API. Present only in dev and test builds; production
   // builds must not expose it (the Playwright suite asserts its absence).
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {

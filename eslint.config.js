@@ -26,6 +26,29 @@ export default tseslint.config(
     },
   },
   {
+    // Build-time Node scripts (scripts/*.mjs): CLIs run from npm, not browser
+    // code. `process` is not among the parser's default globals, so declare
+    // it here; the scripts also report progress with console.log, which the
+    // browser-oriented rules must not police.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: { process: 'readonly', console: 'readonly' },
+    },
+    rules: {
+      'no-console': 'off',
+    },
+  },
+  {
+    // The service worker (public/sw.js) runs in the browser's worker scope:
+    // `self`, `caches`, `fetch`, `Response` and friends are not declared to
+    // ESLint's parser config, so no-undef is lifted for it — the same reason
+    // the vendored Tetris bundle gets the exemption below.
+    files: ['public/sw.js'],
+    rules: {
+      'no-undef': 'off',
+    },
+  },
+  {
     // Third-party vendor code: the vendored VibeTrisimo Tetris bundle under
     // public/games/tetris/ is shipped as-is (see docs/DECISIONS.md), so the
     // project's strictness rules are exempted for it. host-bridge.js lives in
