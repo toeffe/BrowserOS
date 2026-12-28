@@ -1,5 +1,5 @@
 // Danish Paradee backend: local G2P + INT8 ONNX. No remote acoustic inference.
-import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs';
+import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs';
 import { createDanishG2P } from './g2p.js';
 import { encodeIds } from './vocab.js';
 import { encodeWav } from '../tts.js';
@@ -18,7 +18,7 @@ const FILES = {
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = true;
-ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 
 let state = null;
 let cancelId = 0;

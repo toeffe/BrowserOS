@@ -228,6 +228,23 @@ const FILES = [
  * pin can never ship unpatched code silently.
  */
 const PATCHES = {
+  // Bump onnxruntime-web 1.21.0 -> 1.31.1 (docs/DECISIONS.md: 1.31.0 is 404
+  // on jsDelivr). The import path and the wasmPaths directory are stable
+  // across both versions; 1.31.1 ships only ort-wasm-simd-threaded binaries,
+  // which is fine: both backends set numThreads = 1 (no crossOriginIsolated
+  // requirement) and the app is cross-origin isolated regardless (Phase 2).
+  // Each target is unique per file: the import line ends in
+  // dist/ort.wasm.min.mjs, the wasmPaths line ends in dist/' (quote).
+  'src/vendor/speech/tts.js': [
+    {
+      find: 'onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs',
+      replace: 'onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs',
+    },
+    {
+      find: "onnxruntime-web@1.21.0/dist/'",
+      replace: "onnxruntime-web@1.31.1/dist/'",
+    },
+  ],
   // The ratna wasm binaries are served as-is from public/vendor/sanoasr/
   // (Vite bundles the .mjs glue but not the .wasm), so the engine must be
   // told where to fetch them instead of resolving relative to the bundle.
@@ -273,6 +290,16 @@ const PATCHES = {
     {
       find: "acoustic: new URL('./models/paradee_da_int8.onnx', ROOT),",
       replace: "acoustic: '/models/tts-da/paradee_da_int8.onnx',",
+    },
+    // Same onnxruntime-web 1.21.0 -> 1.31.1 bump as src/vendor/speech/tts.js
+    // (see the comment on that entry); both targets are unique in this file.
+    {
+      find: 'onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs',
+      replace: 'onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs',
+    },
+    {
+      find: "onnxruntime-web@1.21.0/dist/'",
+      replace: "onnxruntime-web@1.31.1/dist/'",
     },
   ],
 };

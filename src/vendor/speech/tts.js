@@ -1,6 +1,6 @@
 // Paradee 1.3 in the browser: eSpeak phonemes, then the int8 ONNX model.
 import { createEspeak } from 'https://cdn.jsdelivr.net/npm/@spelling-creator/spellophone@0.2.1/dist/browser.js';
-import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs';
+import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs';
 import { toMisaki } from './misaki.js';
 
 const REPO = 'https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3/resolve/v1.3';
@@ -29,7 +29,7 @@ const E2M_OTHER = [
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = true;
-ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 
 async function cached(url, onBytes) {
   const cache = await caches.open(CACHE);
