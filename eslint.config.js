@@ -29,10 +29,11 @@ export default tseslint.config(
     // Build-time Node scripts (scripts/*.mjs): CLIs run from npm, not browser
     // code. `process` is not among the parser's default globals, so declare
     // it here; the scripts also report progress with console.log, which the
-    // browser-oriented rules must not police.
+    // browser-oriented rules must not police. Node 18+ exposes `fetch`
+    // globally (vendor.mjs downloads npm tarballs with it).
     files: ['scripts/**/*.mjs'],
     languageOptions: {
-      globals: { process: 'readonly', console: 'readonly' },
+      globals: { process: 'readonly', console: 'readonly', fetch: 'readonly' },
     },
     rules: {
       'no-console': 'off',

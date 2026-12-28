@@ -21,12 +21,13 @@ export interface ChatCompletionChunk {
 }
 
 /**
- * The final object of a chat completion. When streaming, this is the last
- * chunk received; `message` is only populated on the non-streaming path.
+ * The final object of a chat completion. Only reachable on the non-streaming
+ * path; with `stream` + `onData` the call resolves with `void` (wllama 4.x),
+ * so NovaOS never reads this — it is kept for the declaration's completeness.
  */
 export interface ChatCompletionResult {
   choices?: Array<{
-    /** The complete message (non-streaming, or as a streaming fallback). */
+    /** The complete message (non-streaming). */
     message?: { content?: string; reasoning_content?: string };
     delta?: { content?: string; reasoning_content?: string };
   }>;
@@ -85,12 +86,13 @@ export declare class Wllama {
   /** Downloads (or reads from cache) a GGUF and loads it. Throws on failure. */
   loadModelFromUrl(url: string, params?: LoadModelParams): Promise<void>;
   /**
-   * Runs a chat completion. With `stream` + `onData`, deltas arrive through
-   * the callback and the promise resolves with the last chunk (or null);
-   * without them it resolves with the complete result. An aborted request
-   * rejects with an error whose `name` is 'AbortError'.
+   * Runs a chat completion. NovaOS always uses `stream: true` + `onData`, so
+   * deltas arrive through the callback and the promise resolves with `void`
+   * (wllama 4.x); the non-streaming overload (resolving with the complete
+   * result) is not used and not declared. An aborted request rejects with an
+   * error whose `name` is 'AbortError'.
    */
-  createChatCompletion(options: ChatCompletionOptions): Promise<ChatCompletionResult | null>;
+  createChatCompletion(options: ChatCompletionOptions & { stream: true; onData: (chunk: ChatCompletionChunk | undefined) => void }): Promise<void>;
   /** Unload the model and free memory. Safe when nothing is loaded. */
   exit(): Promise<void>;
 }

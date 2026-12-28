@@ -150,7 +150,9 @@ export class LlmEngine {
     let content = '';
     let reasoning = '';
     try {
-      const result = await engine.createChatCompletion({
+      // wllama 4.x resolves with void once the stream finishes (deltas arrive
+      // through onData); there is no final result object to read on this path.
+      await engine.createChatCompletion({
         messages: options.messages,
         stream: true,
         abortSignal: controller.signal,
@@ -173,14 +175,6 @@ export class LlmEngine {
           if (piece.content !== undefined || piece.reasoning !== undefined) options.onDelta?.(piece);
         },
       });
-      // Fallback path: some completions resolve with the whole message
-      // instead of streaming deltas. Upstream's send() takes it the same way.
-      const message = result?.choices?.[0]?.message;
-      if (content === '' && reasoning === '' && message !== undefined) {
-        if (typeof message.reasoning_content === 'string') reasoning = message.reasoning_content;
-        if (typeof message.content === 'string') content = message.content;
-        if (reasoning !== '' || content !== '') options.onDelta?.({ content, reasoning });
-      }
       return { content, reasoning, aborted: false };
     } catch (error) {
       // wllama rejects an aborted signal with an error named 'AbortError'.

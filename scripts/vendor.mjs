@@ -10,7 +10,9 @@
 // present) and checked out at the pinned commit. Every file is copied only
 // after its SHA-256 matches the hash recorded below; the sanoASR weights are
 // additionally cross-checked against the upstream models.json manifest, so a
-// silent upstream change cannot slip through even inside the pin.
+// silent upstream change cannot slip through even inside the pin. FILES entries
+// carrying an `npm` key (the wllama engine) instead come from a hash-verified
+// npm tarball cached under .cache/npm/ — see NPM_CACHE below.
 //
 // PATCHES below hold our small, line-level changes to vendored files (see
 // docs/INTEGRATION_PLAN.md §2 "patches/"). They are applied after the
@@ -31,7 +33,25 @@ const PIN = '43975e70fac4ec3af3cb3fbefc56424de4c1a9d0';
 const CLONE_DIR = join(ROOT, '.cache', 'upstream', 'LLM');
 const ASR_MANIFEST = join(CLONE_DIR, 'vendor', 'sanoasr', 'models.json');
 
-/** Source path (relative to the clone) → destination + expected SHA-256. */
+// npm tarball source: the wllama engine is vendored from the npm registry
+// (upgraded 3.13.0 → 4.1.0 per docs/INTEGRATION_PLAN.md §Versions; the pinned
+// upstream clone carries 3.13, which we no longer use). Each npm package is
+// downloaded to .cache/npm/, verified against the registry's sha512
+// `integrity`, and extracted once under .cache/npm/<slug>-<version>/; the
+// extracted package/ directory is the source root for its FILES entries.
+const NPM_CACHE = join(ROOT, '.cache', 'npm');
+/** Resolved npm package roots, keyed by "name@version" (filled before copying). */
+const npmRoots = new Map();
+
+/** The @wllama/wllama release we vendor (referenced by the FILES entries). */
+const WLLAMA = {
+  name: '@wllama/wllama',
+  version: '4.1.0',
+  integrity:
+    'sha512-xth8DsL5/pxqZXf48TiY7Y+kRz/mmpxe8DMwuxeid8Mbzj5NoymuLVk4NpAlHxg2R8eD3bcFJv/IIVqGlF8HxQ==',
+};
+
+/** Source path (relative to the clone, or to an npm package root) → destination + expected SHA-256. */
 const FILES = [
   {
     from: 'models/minimind-3.q8.gguf',
@@ -89,21 +109,26 @@ const FILES = [
     sha256: '5752ff1fd204df392acf27bb9dc9af369b9df3e073a841e81cc080c755f4b648',
   },
   // Phase 3 — wllama engine: bundled by Vite from src/vendor/, wasm served
-  // as-is from public/vendor/ (llm.ts points pathConfig at it).
+  // as-is from public/vendor/ (llm.ts points pathConfig at it). Sourced from
+  // the npm tarball, upgraded 3.13.0 → 4.1.0 (docs/INTEGRATION_PLAN.md
+  // §Versions); the pinned upstream clone carries 3.13, which we no longer use.
   {
-    from: 'vendor/wllama/index.js',
+    npm: WLLAMA,
+    from: 'esm/index.js',
     to: 'src/vendor/wllama/index.js',
-    sha256: '88309069a84288d73ca3014a63e917671bfdb323d87078a89d029942ab3e4d66',
+    sha256: '39fe66c525981b00933f01f2d974cca051fd408cac27cf00720f8daf0421ac39',
   },
   {
-    from: 'vendor/wllama/LICENCE',
+    npm: WLLAMA,
+    from: 'LICENCE',
     to: 'src/vendor/wllama/LICENCE',
-    sha256: '2186b1f191c2fa62fd8a966a45f1af647e5e97c28415d65668163a6350ca054d',
+    sha256: '5866e3bd7e3cbd3f7c8bea6efd8a1e7fa7cc8de68c30f428aff7c6584a0fb720',
   },
   {
-    from: 'vendor/wllama/wllama.wasm',
+    npm: WLLAMA,
+    from: 'esm/wasm/wllama.wasm',
     to: 'public/vendor/wllama.wasm',
-    sha256: '79ac5be917b71d50571a4f584436a9f6baf6b6e57719d094ed8bd950e9a65780',
+    sha256: '4479bbad00e1d88b434c846313ceac3e47b4fb96107e691546e78ea3d99f62f5',
   },
   // Phase 3 — sanoASR engine: worker + engine + models + ratna mjs glue are
   // bundled by Vite (the worker is spawned with type:"module"); the ratna
@@ -267,6 +292,52 @@ function sha256OfFile(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
 
+/** True when the tarball on disk hashes to the registry's recorded integrity. */
+function npmIntegrityOk(tgzPath, integrity) {
+  const dash = integrity.indexOf('-');
+  if (dash === -1) return false;
+  const actual = createHash(integrity.slice(0, dash))
+    .update(readFileSync(tgzPath))
+    .digest('base64');
+  return actual === integrity.slice(dash + 1);
+}
+
+/**
+ * Download (when missing or corrupt), verify and extract one npm package, and
+ * return the directory that acts as its FILES source root. Idempotent: a
+ * verified tarball and an already-extracted package are reused.
+ */
+async function fetchNpmPackage(spec) {
+  const slug = spec.name.split('/').pop();
+  const dir = join(NPM_CACHE, `${slug}-${spec.version}`);
+  const root = join(dir, 'package');
+  const tgzPath = join(NPM_CACHE, `${slug}-${spec.version}.tgz`);
+  if (!existsSync(tgzPath) || !npmIntegrityOk(tgzPath, spec.integrity)) {
+    const url = `https://registry.npmjs.org/${spec.name}/-/${slug}-${spec.version}.tgz`;
+    console.log(`Downloading ${url} …`);
+    const response = await fetch(url);
+    if (!response.ok) fail(`download ${url}: HTTP ${response.status}`);
+    mkdirSync(NPM_CACHE, { recursive: true });
+    writeFileSync(tgzPath, new Uint8Array(await response.arrayBuffer()));
+    if (!npmIntegrityOk(tgzPath, spec.integrity)) fail(`${tgzPath}: sha512 integrity mismatch`);
+  }
+  if (!existsSync(root)) {
+    mkdirSync(dir, { recursive: true });
+    const result = spawnSync('tar', ['-xzf', tgzPath, '-C', dir], { encoding: 'utf8' });
+    if (result.status !== 0) fail(`tar -xzf ${tgzPath} failed:\n${result.stderr || result.stdout}`);
+  }
+  if (!existsSync(root)) fail(`${root}: missing after extraction`);
+  return root;
+}
+
+/** A FILES entry's source directory: the npm package root, or the upstream clone. */
+function sourceBase(file) {
+  if (file.npm === undefined) return CLONE_DIR;
+  const root = npmRoots.get(`${file.npm.name}@${file.npm.version}`);
+  if (root === undefined) fail(`npm package not pre-fetched: ${file.npm.name}@${file.npm.version}`);
+  return root;
+}
+
 // 1. Clone (or reuse) the upstream repo under .cache/ and check out the pin.
 if (!existsSync(join(CLONE_DIR, '.git'))) {
   console.log(`Cloning ${REMOTE} into ${CLONE_DIR} …`);
@@ -293,15 +364,22 @@ for (const entry of manifest.models) {
   if (statSync(srcPath).size !== bytes) fail(`${srcPath}: manifest bytes ${bytes} != actual ${statSync(srcPath).size}`);
 }
 
-// 3. Verify every source file, then copy (idempotent: an already-correct
-// destination is left untouched). Files listed in PATCHES are patched after
-// the verified copy; their destination counts as up to date only when its
-// hash matches the patched content, so repeat runs stay stable.
+// 3. Pre-fetch the npm-sourced packages (top-level await; this is an ES
+// module), then verify every source file and copy. The copy is idempotent: an
+// already-correct destination is left untouched. Files listed in PATCHES are
+// patched after the verified copy; their destination counts as up to date only
+// when its hash matches the patched content, so repeat runs stay stable.
+for (const file of FILES) {
+  if (file.npm === undefined) continue;
+  const key = `${file.npm.name}@${file.npm.version}`;
+  if (npmRoots.has(key)) continue;
+  npmRoots.set(key, await fetchNpmPackage(file.npm));
+}
 let copied = 0;
 let totalBytes = 0;
 for (const file of FILES) {
-  const srcPath = join(CLONE_DIR, file.from);
-  if (!existsSync(srcPath)) fail(`${srcPath}: missing from the pinned clone`);
+  const srcPath = join(sourceBase(file), file.from);
+  if (!existsSync(srcPath)) fail(`${srcPath}: missing from its source (${file.npm === undefined ? 'pinned clone' : 'npm package'})`);
   const sourceSha = sha256OfFile(srcPath);
   if (sourceSha !== file.sha256) {
     fail(`${file.from}: sha256 ${sourceSha} != recorded ${file.sha256} — upstream moved inside the pin?`);
