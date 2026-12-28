@@ -131,6 +131,8 @@ export class Gateway {
         return this.services.storage ?? null;
       case 'ui':
         return this.services.ui ?? null;
+      case 'ai':
+        return this.services.ai ?? null;
       default:
         return null;
     }

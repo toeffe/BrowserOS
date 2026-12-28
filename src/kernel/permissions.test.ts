@@ -27,6 +27,9 @@ const ALL_CAPS: Capability[] = [
   'ui.launch',
   'ui.windows',
   'ui.appearance',
+  'ai.llm',
+  'ai.speech',
+  'ai.mic',
 ];
 
 function manifestWith(permissions: Capability[]): AppManifest {
@@ -113,6 +116,24 @@ describe('checkCall', () => {
     expect(checkCall(manifestWith(['ui.windows']), 'ui.window', SYSCALL_PERMISSIONS['ui.window']).ok).toBe(true);
     expect(checkCall(manifestWith(['ui.launch']), 'ui.apps', SYSCALL_PERMISSIONS['ui.apps']).ok).toBe(true);
   });
+
+  it('ai methods need their own capability: llm, speech and mic are independent', () => {
+    const llmOnly = manifestWith(['ai.llm']);
+    expect(checkCall(llmOnly, 'ai.load', SYSCALL_PERMISSIONS['ai.load']).ok).toBe(true);
+    expect(checkCall(llmOnly, 'ai.generate', SYSCALL_PERMISSIONS['ai.generate']).ok).toBe(true);
+    expect(checkCall(llmOnly, 'ai.cancel', SYSCALL_PERMISSIONS['ai.cancel']).ok).toBe(true);
+    const speakDenied = checkCall(llmOnly, 'ai.speak', SYSCALL_PERMISSIONS['ai.speak']);
+    expect(speakDenied.ok).toBe(false);
+    if (!speakDenied.ok) expect(speakDenied.missing).toEqual(['ai.speech']);
+    const micDenied = checkCall(llmOnly, 'ai.listen', SYSCALL_PERMISSIONS['ai.listen']);
+    expect(micDenied.ok).toBe(false);
+    if (!micDenied.ok) expect(micDenied.missing).toEqual(['ai.mic']);
+    // Speech capabilities cannot reach the LLM.
+    const speechOnly = manifestWith(['ai.speech']);
+    const genDenied = checkCall(speechOnly, 'ai.generate', SYSCALL_PERMISSIONS['ai.generate']);
+    expect(genDenied.ok).toBe(false);
+    if (!genDenied.ok) expect(genDenied.missing).toEqual(['ai.llm']);
+  });
 });
 
 describe('syscall table consistency', () => {
@@ -146,6 +167,12 @@ describe('syscall table consistency', () => {
       'ui.windows',
       'ui.window',
       'ui.appearance',
+      'ai.load',
+      'ai.generate',
+      'ai.cancel',
+      'ai.speak',
+      'ai.hush',
+      'ai.listen',
     ];
     expect(SYSCALL_METHODS).toEqual(expected);
   });

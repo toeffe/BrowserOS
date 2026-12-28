@@ -77,4 +77,52 @@ export default tseslint.config(
       'no-prototype-builtins': 'off',
     },
   },
+  {
+    // Vendored engine code: the wllama bundle, the Paradee TTS modules and
+    // the sanoASR worker/engine under src/vendor/, plus the worklet/resampler
+    // served as-is from public/vendor/. All are shipped unmodified from their
+    // pinned upstreams (docs/INTEGRATION_PLAN.md §2.4 — the only changes are
+    // the line-level patches recorded in scripts/vendor.mjs), so we do not
+    // police third-party style. The exemptions mirror the Tetris bundle above
+    // and add the rules esbuild output and phoneme/IPA regexes trip on.
+    // Our hand-written .d.ts files next to them are NOT matched by this glob —
+    // they are .ts files and must satisfy every rule above.
+    files: ['src/vendor/**/*.{js,mjs}', 'public/vendor/**/*.js'],
+    rules: {
+      // The bundles target browsers/worklets without Node/TS context: browser
+      // globals (and a few Node globals in the emscripten glue) are
+      // undeclared to ESLint's parser config.
+      'no-undef': 'off',
+      // Intentional expression-only statements in engine/worker code.
+      '@typescript-eslint/no-unused-expressions': 'off',
+      // Unused parameters are part of the vendored call signatures.
+      '@typescript-eslint/no-unused-vars': 'off',
+      // Intentional empty catch blocks guard optional teardown paths.
+      'no-empty': 'off',
+      // Assignments followed by reassignment appear in state machines.
+      'no-useless-assignment': 'off',
+      // `const self = this;` closures are the engines' pattern.
+      '@typescript-eslint/no-this-alias': 'off',
+      // Large numeric literals are model/vocab constants.
+      'no-loss-of-precision': 'off',
+      // Regexes matching control chars parse audio/phoneme data.
+      'no-control-regex': 'off',
+      // Direct `hasOwnProperty` usage is deliberate in the bundles.
+      'no-prototype-builtins': 'off',
+      // IPA/phoneme regexes escape characters on purpose.
+      'no-useless-escape': 'off',
+      // Combining marks inside character classes are intended (eSpeak ties).
+      'no-misleading-character-class': 'off',
+      // esbuild's `while ((x = f()))` loop idiom.
+      'no-cond-assign': 'off',
+      // esbuild helper output redeclares internal names.
+      'no-redeclare': 'off',
+      // esbuild's __async generator wrappers never yield directly.
+      'require-yield': 'off',
+      // Vendored code ships @ts-ignore comments from its own source.
+      '@typescript-eslint/ban-ts-comment': 'off',
+      // Rethrow-in-finally patterns in engine teardown paths.
+      'no-unsafe-finally': 'off',
+    },
+  },
 );

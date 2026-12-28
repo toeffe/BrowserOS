@@ -1,6 +1,10 @@
-// Vendor the model assets the upstream LLM app needs into public/models/,
-// per docs/INTEGRATION_PLAN.md §2.4 and the pin recorded in docs/DECISIONS.md
+// Vendor the assets and engine code the upstream LLM app needs, per
+// docs/INTEGRATION_PLAN.md §2 and §2.4 and the pin recorded in docs/DECISIONS.md
 // (toeffe/LLM @ 43975e7).
+//
+// Model assets land in public/models/ (served as-is); Phase 3 engine code
+// lands in src/vendor/ (bundled by Vite, never imported from public/) or
+// public/vendor/ (files that must keep their relative URLs at runtime).
 //
 // The upstream repo is cloned into .cache/upstream/LLM (or reused when
 // present) and checked out at the pinned commit. Every file is copied only
@@ -8,11 +12,16 @@
 // additionally cross-checked against the upstream models.json manifest, so a
 // silent upstream change cannot slip through even inside the pin.
 //
+// PATCHES below hold our small, line-level changes to vendored files (see
+// docs/INTEGRATION_PLAN.md §2 "patches/"). They are applied after the
+// hash-verified copy; the destination is up to date only when its hash
+// matches the patched content, so repeat runs stay stable.
+//
 // Usage: npm run vendor
 
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -79,7 +88,169 @@ const FILES = [
     to: 'public/models/tts-da/paradee_da_int8.onnx',
     sha256: '5752ff1fd204df392acf27bb9dc9af369b9df3e073a841e81cc080c755f4b648',
   },
+  // Phase 3 — wllama engine: bundled by Vite from src/vendor/, wasm served
+  // as-is from public/vendor/ (llm.ts points pathConfig at it).
+  {
+    from: 'vendor/wllama/index.js',
+    to: 'src/vendor/wllama/index.js',
+    sha256: '88309069a84288d73ca3014a63e917671bfdb323d87078a89d029942ab3e4d66',
+  },
+  {
+    from: 'vendor/wllama/LICENCE',
+    to: 'src/vendor/wllama/LICENCE',
+    sha256: '2186b1f191c2fa62fd8a966a45f1af647e5e97c28415d65668163a6350ca054d',
+  },
+  {
+    from: 'vendor/wllama/wllama.wasm',
+    to: 'public/vendor/wllama.wasm',
+    sha256: '79ac5be917b71d50571a4f584436a9f6baf6b6e57719d094ed8bd950e9a65780',
+  },
+  // Phase 3 — sanoASR engine: worker + engine + models + ratna mjs glue are
+  // bundled by Vite (the worker is spawned with type:"module"); the ratna
+  // .wasm binaries and the capture worklet pair are served as-is under
+  // public/vendor/sanoasr/ because capture-worklet.js imports ./resampler.js
+  // relatively at AudioWorklet runtime.
+  {
+    from: 'vendor/sanoasr/worker.js',
+    to: 'src/vendor/sanoasr/worker.js',
+    sha256: 'bc88989630c11e2a470e52022374ab8d1d9cbf61cbe2f25c08d713b952892533',
+  },
+  {
+    from: 'vendor/sanoasr/engine.js',
+    to: 'src/vendor/sanoasr/engine.js',
+    sha256: '293c8802678aaf4486375fb65afad75aa18228150f7019d73d3e2ebfed3e3305',
+  },
+  {
+    from: 'vendor/sanoasr/models.js',
+    to: 'src/vendor/sanoasr/models.js',
+    sha256: '279ed3c47dde51e8a54065a52b2d02088f89bc0011facc00a527d60e20eea018',
+  },
+  {
+    from: 'vendor/sanoasr/wasm/ratna.mjs',
+    to: 'src/vendor/sanoasr/wasm/ratna.mjs',
+    sha256: '192b42486b0f5f086c74593d393297cfd0691811715811520812b2d2e0f8ce09',
+  },
+  {
+    from: 'vendor/sanoasr/wasm/ratna-simd.mjs',
+    to: 'src/vendor/sanoasr/wasm/ratna-simd.mjs',
+    sha256: '65c162126541aca0093bb19b8f2d3486647362f533fb989ae92fcf3c60e153ea',
+  },
+  {
+    from: 'vendor/sanoasr/wasm/ratna.wasm',
+    to: 'public/vendor/sanoasr/wasm/ratna.wasm',
+    sha256: 'c61630a724b51e8114c43452a8a44ba234b2981a6d34c354501754f8a1fe09fe',
+  },
+  {
+    from: 'vendor/sanoasr/wasm/ratna-simd.wasm',
+    to: 'public/vendor/sanoasr/wasm/ratna-simd.wasm',
+    sha256: '335fa2a0f6cd3189de84a8ec2bef4f218453942edbfc83051070922faf424fba',
+  },
+  {
+    from: 'vendor/sanoasr/capture-worklet.js',
+    to: 'public/vendor/sanoasr/capture-worklet.js',
+    sha256: 'df832c755027930ab272a5e4760fbcce6bc5d4e3c9ad0f08c2bafca844a47807',
+  },
+  {
+    from: 'vendor/sanoasr/resampler.js',
+    to: 'public/vendor/sanoasr/resampler.js',
+    sha256: '4c8eb2b7056a773519174f6883054021d884c7849b7faa856618682ba9c87c55',
+  },
+  {
+    from: 'vendor/sanoasr/THIRD_PARTY_NOTICES.md',
+    to: 'src/vendor/sanoasr/THIRD_PARTY_NOTICES.md',
+    sha256: '1f066ca1d625b47634de053788dbed6b82c1e1426bcd5b0d11f3cf5ac545481f',
+  },
+  // Phase 3 — speech: Paradee English TTS + misaki G2P bridge + the Danish
+  // Paradee backend (g2p/normalizer/vocab are imported relatively by
+  // danish/tts.js, so the whole directory is bundled together).
+  {
+    from: 'vendor/speech/tts.js',
+    to: 'src/vendor/speech/tts.js',
+    sha256: '5438730cfea80205c02b9f43def9ccc6e8352102a2ddff53581a5127e9165175',
+  },
+  {
+    from: 'vendor/speech/misaki.js',
+    to: 'src/vendor/speech/misaki.js',
+    sha256: 'bac61786dc1aa1f14375868a7919df4256880fad8c833748118f944c88c4ce9a',
+  },
+  {
+    from: 'vendor/speech/danish/tts.js',
+    to: 'src/vendor/speech/danish/tts.js',
+    sha256: 'ea67684ccef041bfbda7b4a4ce3c3180d7865e221e45c3ebea52317d456ea038',
+  },
+  {
+    from: 'vendor/speech/danish/g2p.js',
+    to: 'src/vendor/speech/danish/g2p.js',
+    sha256: '6775242a1c7688985de50aeea2db1acdc74402c3e8de6b3efa24935d29259566',
+  },
+  {
+    from: 'vendor/speech/danish/normalizer.js',
+    to: 'src/vendor/speech/danish/normalizer.js',
+    sha256: '51e5ffa53a3b4b66a364de3761b0aa1ac91461c7e277efae5500703f162d885b',
+  },
+  {
+    from: 'vendor/speech/danish/vocab.js',
+    to: 'src/vendor/speech/danish/vocab.js',
+    sha256: 'a148697f30d2beed9f05cdeaaaeef0a5964ca3454b6afde412396643554ac636',
+  },
 ];
+
+/**
+ * Our line-level changes to vendored files, keyed by destination path.
+ * Every find/replace pair is single-line so the patches cannot depend on
+ * the checkout's line endings (the clone is LF in git but CRLF on disk
+ * here). A target that is missing or ambiguous fails the run, so a drifted
+ * pin can never ship unpatched code silently.
+ */
+const PATCHES = {
+  // The ratna wasm binaries are served as-is from public/vendor/sanoasr/
+  // (Vite bundles the .mjs glue but not the .wasm), so the engine must be
+  // told where to fetch them instead of resolving relative to the bundle.
+  'src/vendor/sanoasr/worker.js': [
+    {
+      find: 'engine = await RatnaEngine.create(loaded.bytes);',
+      replace:
+        'engine = await RatnaEngine.create(loaded.bytes, { locateFile: name => `/vendor/sanoasr/wasm/${name}` });',
+    },
+  ],
+  // The Danish Paradee model files are served from public/models/tts-da/
+  // (Phase 2), not next to this file, so every URL becomes absolute.
+  // cached() only ever does String(url)/fetch(href), so strings are fine.
+  'src/vendor/speech/danish/tts.js': [
+    {
+      find: "const ROOT = new URL('.', import.meta.url);",
+      replace: '// URLs below are absolute: the model assets are served from public/models/tts-da/.',
+    },
+    {
+      find: "config: new URL('./models/config.json', ROOT),",
+      replace: "config: '/models/tts-da/config.json',",
+    },
+    {
+      find: "vocab: new URL('./models/danish_vocab.json', ROOT),",
+      replace: "vocab: '/models/tts-da/danish_vocab.json',",
+    },
+    {
+      find: "lexicon: new URL('./models/lexicon.json', ROOT),",
+      replace: "lexicon: '/models/tts-da/lexicon.json',",
+    },
+    {
+      find: "g2pMeta: new URL('./models/danish_g2p.json', ROOT),",
+      replace: "g2pMeta: '/models/tts-da/danish_g2p.json',",
+    },
+    {
+      find: "encoder: new URL('./models/danish_g2p_encoder.onnx', ROOT),",
+      replace: "encoder: '/models/tts-da/danish_g2p_encoder.onnx',",
+    },
+    {
+      find: "decoder: new URL('./models/danish_g2p_decoder.onnx', ROOT),",
+      replace: "decoder: '/models/tts-da/danish_g2p_decoder.onnx',",
+    },
+    {
+      find: "acoustic: new URL('./models/paradee_da_int8.onnx', ROOT),",
+      replace: "acoustic: '/models/tts-da/paradee_da_int8.onnx',",
+    },
+  ],
+};
 
 function fail(message) {
   console.error(message);
@@ -123,23 +294,44 @@ for (const entry of manifest.models) {
 }
 
 // 3. Verify every source file, then copy (idempotent: an already-correct
-// destination is left untouched).
+// destination is left untouched). Files listed in PATCHES are patched after
+// the verified copy; their destination counts as up to date only when its
+// hash matches the patched content, so repeat runs stay stable.
 let copied = 0;
 let totalBytes = 0;
 for (const file of FILES) {
   const srcPath = join(CLONE_DIR, file.from);
   if (!existsSync(srcPath)) fail(`${srcPath}: missing from the pinned clone`);
-  const actual = sha256OfFile(srcPath);
-  if (actual !== file.sha256) {
-    fail(`${file.from}: sha256 ${actual} != recorded ${file.sha256} — upstream moved inside the pin?`);
+  const sourceSha = sha256OfFile(srcPath);
+  if (sourceSha !== file.sha256) {
+    fail(`${file.from}: sha256 ${sourceSha} != recorded ${file.sha256} — upstream moved inside the pin?`);
   }
+  const patches = PATCHES[file.to];
+  let patchedText = null;
+  if (patches) {
+    // Read as text so the line-level replacements cannot depend on the
+    // checkout's line endings (every find/replace pair is single-line).
+    let text = readFileSync(srcPath, 'utf8');
+    for (const patch of patches) {
+      const first = text.indexOf(patch.find);
+      if (first === -1) fail(`${file.to}: patch target not found — upstream pin drifted?`);
+      if (text.indexOf(patch.find, first + patch.find.length) !== -1) {
+        fail(`${file.to}: patch target is ambiguous (matches more than once)`);
+      }
+      text = text.slice(0, first) + patch.replace + text.slice(first + patch.find.length);
+    }
+    patchedText = text;
+  }
+  const expectedSha =
+    patchedText === null ? sourceSha : createHash('sha256').update(patchedText).digest('hex');
   const destPath = join(ROOT, file.to);
-  if (existsSync(destPath) && sha256OfFile(destPath) === file.sha256) {
+  if (existsSync(destPath) && sha256OfFile(destPath) === expectedSha) {
     console.log(`  up to date  ${file.to}`);
     continue;
   }
   mkdirSync(dirname(destPath), { recursive: true });
-  copyFileSync(srcPath, destPath);
+  if (patchedText === null) copyFileSync(srcPath, destPath);
+  else writeFileSync(destPath, patchedText);
   const size = statSync(destPath).size;
   totalBytes += size;
   copied += 1;

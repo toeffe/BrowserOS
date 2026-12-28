@@ -16,7 +16,10 @@ export type Capability =
   | 'ui.dialog'
   | 'ui.launch'
   | 'ui.windows'
-  | 'ui.appearance';
+  | 'ui.appearance'
+  | 'ai.llm'
+  | 'ai.speech'
+  | 'ai.mic';
 
 export interface FileMeta {
   type: 'file' | 'dir';
@@ -85,6 +88,12 @@ export interface UiWindowInfo {
 /** Window actions accepted by the `ui.window` syscall. */
 export type UiWindowAction = 'focus' | 'minimize' | 'maximize' | 'restore' | 'close' | 'snapLeft' | 'snapRight';
 
+/** A chat message in the ai.generate parameter (OpenAI-compatible shape). */
+export interface AiChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
 /** A method that takes no arguments. */
 export type NoArgs = Record<string, never>;
 
@@ -125,6 +134,12 @@ export interface SyscallTable {
   'ui.windows': SyscallSpec<NoArgs, { windows: UiWindowInfo[] }, 'ui.windows'>;
   'ui.window': SyscallSpec<{ pid: number; action: UiWindowAction }, { ok: boolean }, 'ui.windows'>;
   'ui.appearance': SyscallSpec<{ theme?: ThemeMode; wallpaper?: string }, { theme: ThemeMode; wallpaper: string }, 'ui.appearance'>;
+  'ai.load': SyscallSpec<{ modelId: string }, { ok: boolean }, 'ai.llm'>;
+  'ai.generate': SyscallSpec<{ jobId: string; messages: AiChatMessage[]; params?: Record<string, unknown>; schema?: unknown }, { ok: boolean }, 'ai.llm'>;
+  'ai.cancel': SyscallSpec<{ jobId: string }, { ok: boolean }, 'ai.llm'>;
+  'ai.speak': SyscallSpec<{ text: string; voice?: string; speed?: number }, { ok: boolean }, 'ai.speech'>;
+  'ai.hush': SyscallSpec<NoArgs, { ok: boolean }, 'ai.speech'>;
+  'ai.listen': SyscallSpec<{ on: boolean; deviceId?: string }, { ok: boolean }, 'ai.mic'>;
 }
 
 export type SysMethod = keyof SyscallTable;
@@ -163,6 +178,12 @@ export const SYSCALL_PERMISSIONS: { [K in SysMethod]: PermissionSpec } = {
   'ui.windows': 'ui.windows',
   'ui.window': 'ui.windows',
   'ui.appearance': 'ui.appearance',
+  'ai.load': 'ai.llm',
+  'ai.generate': 'ai.llm',
+  'ai.cancel': 'ai.llm',
+  'ai.speak': 'ai.speech',
+  'ai.hush': 'ai.speech',
+  'ai.listen': 'ai.mic',
 };
 
 export const SYSCALL_METHODS = Object.keys(SYSCALL_PERMISSIONS) as SysMethod[];

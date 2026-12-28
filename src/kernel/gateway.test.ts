@@ -25,6 +25,9 @@ const ALL_CAPS: Capability[] = [
   'ui.launch',
   'ui.windows',
   'ui.appearance',
+  'ai.llm',
+  'ai.speech',
+  'ai.mic',
 ];
 
 function manifestWith(permissions: Capability[], id = 'test-app'): Manifest {
@@ -86,7 +89,7 @@ function fakeFacade(): RecordedFacade {
 }
 
 function makeGateway(options: {
-  services?: Partial<Record<'fs' | 'notify' | 'storage' | 'ui', FakeService>>;
+  services?: Partial<Record<'fs' | 'notify' | 'storage' | 'ui' | 'ai', FakeService>>;
   facade?: RecordedFacade;
   deadlineMs?: number;
 }): Gateway {
@@ -100,6 +103,8 @@ function makeGateway(options: {
   if (storage !== undefined) services.storage = storage;
   const ui = options.services?.['ui'];
   if (ui !== undefined) services.ui = ui;
+  const ai = options.services?.['ai'];
+  if (ai !== undefined) services.ai = ai;
   return new Gateway({
     services,
     facade,
@@ -288,5 +293,60 @@ describe('gateway kernel facade routing', () => {
     expect(me.ok).toBe(true);
     const ping = await gateway.call(context(), 20, 'sys.ping', {});
     expect(ping.ok).toBe(true);
+  });
+});
+
+describe('ai service routing', () => {
+  it('routes ai.* to the mounted ai service and returns its value', async () => {
+    const ai = fakeService(async () => ({ ok: true }));
+    const gateway = makeGateway({ services: { ai } });
+    const outcome = await gateway.call(context(), 23, 'ai.load', { modelId: 'minimind-3' });
+    expect(outcome.ok).toBe(true);
+    expect(ai.calls).toHaveLength(1);
+    expect(ai.calls[0]?.method).toBe('ai.load');
+  });
+
+  it('ai calls answer at once, so a strict deadline never kills them', async () => {
+    // The real ai service resolves immediately and pushes results later;
+    // even a 1 ms deadline must not fire for that shape.
+    const ai = fakeService(async () => ({ ok: true }));
+    const gateway = makeGateway({ services: { ai }, deadlineMs: 1 });
+    const started = Date.now();
+    const outcome = await gateway.call(context(), 24, 'ai.generate', {
+      jobId: 'job-1',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(outcome.ok).toBe(true);
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(gateway.pendingCalls()).toBe(0);
+  });
+
+  it('a second concurrent generation comes back as EBUSY', async () => {
+    const ai = fakeService(async () => {
+      throw new SyscallError('EBUSY', 'a generation is already running');
+    });
+    const gateway = makeGateway({ services: { ai } });
+    const outcome = await gateway.call(context(), 25, 'ai.generate', { jobId: 'job-2' });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error.code).toBe('EBUSY');
+  });
+
+  it('ai.* is ENOSYS when the ai service is not mounted', async () => {
+    const gateway = makeGateway({});
+    const outcome = await gateway.call(context(), 26, 'ai.listen', { on: true });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error.code).toBe('ENOSYS');
+  });
+
+  it('ai.* is refused without the matching capability', async () => {
+    const ai = fakeService();
+    const gateway = makeGateway({ services: { ai } });
+    const outcome = await gateway.call(context(['ui.launch']), 27, 'ai.speak', { text: 'hello' });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe('EPERM');
+      expect(outcome.error.message).toContain('ai.speech');
+    }
+    expect(ai.calls).toHaveLength(0); // the service was never reached
   });
 });

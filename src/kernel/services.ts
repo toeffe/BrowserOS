@@ -37,6 +37,8 @@ export interface KernelServices {
   notify?: SystemService;
   storage?: SystemService;
   ui?: SystemService;
+  /** The AI service (phase 3): engines on the main thread, results via 'ai' pushes. */
+  ai?: SystemService;
 }
 
 export type { NotifyNotification };
