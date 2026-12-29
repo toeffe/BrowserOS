@@ -41,9 +41,12 @@ export default defineConfig({
     // microphone test: Chromium's fake capture device plays the fixture WAV
     // into getUserMedia, the autoplay policy lets the AudioContext resume
     // without a user gesture, and the permission grant skips the prompt.
-    // They are inert for every other spec.
+    // They are inert for every other spec. phone.spec.ts belongs to the
+    // dedicated phone project below — here it would run at the desktop
+    // viewport and assert the wrong layout.
     {
       name: 'chromium',
+      testIgnore: 'phone.spec.ts',
       use: {
         permissions: ['microphone'],
         launchOptions: {

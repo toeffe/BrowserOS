@@ -4,8 +4,10 @@
 // assertions here are the strongest ones the DOM and the kernel expose:
 //   - every window is gone after Close (count back to 0),
 //   - no iframe survives (the Tetris frame is removed with the window),
-//   - the kernel's process table returns to its boot baseline (a closed app
-//     cannot linger as a zombie process).
+//   - no LIVE process survives: every worker is terminated on close. The
+//     kernel's table deliberately keeps exited records for inspection (the
+//     task manager renders them, the agent's process list filters them),
+//     so "leftover" means a process still running, not a table entry.
 // Mic tracks released on kill are covered by e2e/ai.spec.ts; audio stopping
 // on Close is covered by e2e/tetris.spec.ts.
 
@@ -35,12 +37,15 @@ test('open and close each new app 20 times with no leftovers', async ({ page }) 
   await page.waitForSelector('footer.nova-taskbar');
   await page.waitForFunction(() => 'novaos' in window);
 
-  const countProcesses = (): Promise<number> =>
+  // Exited processes stay in the kernel's table for inspection, so the
+  // "nothing is left behind" signal is the count of LIVE processes.
+  const countLiveProcesses = (): Promise<number> =>
     page.evaluate(() => {
       const scope = window as unknown as { novaos?: NovaosBridge };
-      return scope.novaos?.processes().length ?? -1;
+      const infos = scope.novaos?.processes() ?? [];
+      return infos.filter((p) => p.state !== 'exited').length;
     });
-  const baseline = await countProcesses();
+  const baseline = await countLiveProcesses();
 
   for (const appId of NEW_APPS) {
     for (let cycle = 0; cycle < CYCLES; cycle++) {
@@ -62,10 +67,10 @@ test('open and close each new app 20 times with no leftovers', async ({ page }) 
       await expect(page.locator('iframe')).toHaveCount(0);
     }
 
-    // Process reaping is asynchronous (SIGTERM grace); poll until the table
-    // is back to the boot baseline — a closed app cannot linger.
+    // Process reaping is asynchronous (SIGTERM grace); poll until no live
+    // process remains — a closed app's worker cannot linger.
     await expect
-      .poll(countProcesses, { timeout: 15_000, message: `process table after ${appId} cycles` })
+      .poll(countLiveProcesses, { timeout: 15_000, message: `live processes after ${appId} cycles` })
       .toBe(baseline);
   }
 });

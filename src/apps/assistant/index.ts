@@ -530,6 +530,16 @@ client.configure({
     if (method === 'sys.ping') return { ok: true };
     throw new Error(`assistant does not handle kernel call "${method}"`);
   },
+  onSignal(signal: 'SIGTERM' | 'SIGKILL'): void {
+    // Cooperative exit, like every other app: without it a close waits the
+    // full 5 s kill grace before the kernel SIGKILLs the worker. The main
+    // thread's AI service releases the mic and audio on process:exited.
+    if (signal === 'SIGTERM') {
+      void client.call('sys.exit', { code: 0 }).catch(() => {
+        // The worker is terminated right after; a dropped reply is expected.
+      });
+    }
+  },
 });
 
 client.markReady();
