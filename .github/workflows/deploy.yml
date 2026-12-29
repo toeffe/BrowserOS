@@ -1,5 +1,9 @@
 # Deploy the built site to GitHub Pages.
 #
+# Plan §5.7: the `test` job (hygiene + verify + coverage + e2e) runs first and
+# must pass — a failure blocks publishing. Slow model/network suites live in
+# models.yml (manual trigger).
+#
 # GitHub Pages is a static file server — it never runs `npm run build`, so
 # publishing the repo root would serve raw source (the .ts module is rejected
 # with a video/mp2t MIME type). This workflow builds dist/ with Vite and
@@ -29,7 +33,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Plan §5.7: verify + coverage + e2e must pass before anything is published.
+  # A failure here blocks the deploy job (it `needs` this one).
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Browsers land under .cache/ms-playwright (run-e2e.mjs points
+      # Playwright there). Only CI uses --with-deps: it installs system
+      # packages, which the plan forbids everywhere else (AGENTS.md).
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
+
+      - run: npm run check:hygiene
+      - run: npm run verify
+      - run: npm run test:coverage
+      - run: npm run test:e2e
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

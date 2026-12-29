@@ -239,3 +239,57 @@ After each phase: `tsc --noEmit`, `eslint .`, `vitest run`; fix, commit, report.
   shows state/uptime/owner instead of RAM.
 - IndexedDB is the persistence layer; OPFS is not used (broader compatibility).
 - No multi-user: one user (`user`) owns all files.
+
+---
+
+## Addendum — integration phases (docs/INTEGRATION_PLAN.md)
+
+The sections above are the original design. The integration (Phases 0–5)
+extended it as follows; `docs/PROGRESS.md` is the authoritative record.
+
+### New syscalls and capabilities
+
+The AI service adds six methods, enforced by the same per-call permission
+check as everything else. New capabilities: `ai.llm`, `ai.speech`, `ai.mic`.
+
+| Method        | Params                                        | Result            | Permission   |
+|---------------|-----------------------------------------------|-------------------|--------------|
+| `ai.load`     | `{ modelId }`                                 | `{ ok }` + pushed progress/ready events | `ai.llm` |
+| `ai.generate` | `{ jobId, messages, params? }`                | `{ ok }` + streamed `gen.delta`/`gen.done`/`gen.error` pushes | `ai.llm` |
+| `ai.cancel`   | `{ jobId }`                                   | `{ ok }`          | `ai.llm`     |
+| `ai.speak`    | `{ text, voice? }`                            | `{ ok }` + `speech.start`/`speech.end` pushes | `ai.speech` |
+| `ai.hush`     | —                                             | `{ ok }` (cancels generation + speech, not the mic) | `ai.speech` |
+| `ai.listen`   | `{ on, deviceId? }`                           | `{ ok }` + `asr.*` pushes | `ai.mic` |
+
+Results stream back on the `ai` push topic; a process that exits mid-generation
+has its job cancelled and its output dropped.
+
+### New apps
+
+| App | What it is | Permissions |
+|-----|------------|-------------|
+| Tetris | The vendored game (`public/games/tetris/`, pinned upstream commit) with a host bridge: settings, key bindings, agent commands, multiplayer | none of its own (the iframe is the app) |
+| Assistant | Voice/typed OS control: deterministic parser first, LLM tool intents validated and confirm-gated before execution | `fs.read`, `fs.write`, `fs.delete`, `proc.view`, `proc.control`, `ui.launch`, `ui.windows`, `ui.appearance`, `notify`, `ai.llm`, `ai.speech`, `ai.mic` |
+
+(`ai-test` is a dev/test-only manifest for the eval harness; it is gated out
+of production builds.)
+
+### The iframe exception to the worker model
+
+Every app is a module Web Worker — except the Tetris game, which is a vendored
+iframe running its own scripts (PeerJS, audio, game loop). The window manager
+hosts it like any window; the kernel sees the *shell* as the process, and the
+iframe is isolated by the browser's own origin rules plus the app's
+cross-origin isolation (COOP/COEP) so its SharedArrayBuffer/WASM paths work.
+Closing the window removes the iframe, which stops its audio and peers. This
+is the single documented exception; `docs/INTEGRATION_PLAN.md` §1 records the
+decision and its verification.
+
+### Third-party runtime code
+
+The original plan assumed zero runtime dependencies; that still holds for npm
+packages, but the integration ships third-party **runtime code**: wllama
+(MIT, vendored), the sanoASR engine + weights, Paradee EN/DA TTS, PeerJS (all
+pinned/hash-verified via `npm run vendor`), onnxruntime-web 1.31.1 and
+spellophone (GPL-3.0-or-later) from the jsDelivr CDN at runtime. Full list and
+open licence flags: `THIRD_PARTY_NOTICES.md`.

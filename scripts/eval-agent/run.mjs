@@ -275,9 +275,12 @@ async function evalModel(modelId, options) {
     // ---- model pass: every utterance through the real fallback pipeline.
     const modelResults = [];
     if (!skipModel) {
+      // Tracks the last job so a failed/timed-out generation can be cleaned
+      // up before the next utterance (see runUtterance).
+      const state = { lastJobId: null, lastStatus: null };
       for (const [index, u] of UTTERANCES.entries()) {
         const parsed = parserResults[index]?.intent ?? null;
-        const result = await runUtterance(page, u, call);
+        const result = await runUtterance(page, u, call, state);
         modelResults.push({ ...result, intercepted: parsed !== null });
         partial = { modelId, parserResults, modelResults };
         const mark =
@@ -315,18 +318,38 @@ async function evalModel(modelId, options) {
 }
 
 /** One utterance through the fallback pipeline, retry included. */
-async function runUtterance(page, u, call) {
+async function runUtterance(page, u, call, state) {
   const request = await page.evaluate((text) => window.novaos.agent.fallbackRequest(text), u.text);
   let messages = request.messages;
   let raw = '';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const jobId = `eval-${u.id}-${String(attempt)}`;
+    // Never inherit a busy engine from an earlier failure: hush cancels
+    // whatever is in flight (unconditional), then we wait for its terminal
+    // event before generating again. A no-op when the service is idle.
+    if (state.lastJobId !== null && state.lastStatus !== 'ok') {
+      await call('ai.hush', {});
+      await waitJobSettled(page, state.lastJobId, 30_000);
+    }
     const gen = await call('ai.generate', { jobId, messages, params: request.params });
-    if (!gen.ok) return { status: 'error', reason: `ai.generate ${gen.error.code}: ${gen.error.message}` };
+    state.lastJobId = jobId;
+    if (!gen.ok) {
+      state.lastStatus = 'error';
+      return { status: 'error', reason: `ai.generate ${gen.error.code}: ${gen.error.message}` };
+    }
     try {
-      raw = await waitForGeneration(page, jobId, 180_000);
+      raw = await waitForGeneration(page, jobId, 600_000);
     } catch (error) {
-      return { status: 'error', reason: error instanceof Error ? error.message : String(error) };
+      // Slow or stuck generation: cancel it so the service frees up for the
+      // next utterance, and wait for the abort to land (state-based, not a
+      // fixed sleep). A cancel with a settled jobId is a no-op.
+      await call('ai.cancel', { jobId });
+      await waitJobSettled(page, jobId, 30_000);
+      state.lastStatus = 'error';
+      return {
+        status: 'error',
+        reason: `generation failed: ${error instanceof Error ? error.message : String(error)} (cancelled, engine freed)`,
+      };
     }
     const interp = await page.evaluate((text) => window.novaos.agent.interpret(text), raw);
     if (interp !== null) {
@@ -334,6 +357,7 @@ async function runUtterance(page, u, call) {
         u.expect.tool === 'reply'
           ? interp.kind === 'reply'
           : interp.kind === 'tool' && matches(u, interp.intent);
+      state.lastStatus = 'ok';
       return { status: 'ok', interp, raw, correct, attempts: attempt + 1 };
     }
     if (attempt === 0) {
@@ -345,7 +369,24 @@ async function runUtterance(page, u, call) {
       ];
     }
   }
+  state.lastStatus = 'ok';
   return { status: 'ok', interp: null, raw, correct: false, attempts: 2, reason: 'output failed validation' };
+}
+
+/** Wait until a job has a terminal event (done or error). Never throws. */
+async function waitJobSettled(page, jobId, timeoutMs) {
+  await page
+    .waitForFunction(
+      (want) => {
+        const api = window.novaos;
+        return (api?.aiEvents() ?? []).some(
+          (e) => (e.event === 'gen.done' || e.event === 'gen.error') && e.jobId === want,
+        );
+      },
+      jobId,
+      { timeout: timeoutMs },
+    )
+    .catch(() => undefined);
 }
 
 /** Wait for this job's gen.done/gen.error push; resolve the generated text. */

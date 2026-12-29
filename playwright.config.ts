@@ -62,5 +62,13 @@ export default defineConfig({
     // Boot checks on the other engines; the same minimal spec, one each.
     { name: 'firefox-boot', use: { browserName: 'firefox' }, testMatch: 'boot.spec.ts' },
     { name: 'webkit-boot', use: { browserName: 'webkit' }, testMatch: 'boot.spec.ts' },
+    // Phone viewport (plan §5.1): Chromium at 390x844 with touch — a minimal
+    // spec proving the layout stays usable on a phone. The full suite runs on
+    // the desktop viewport only.
+    {
+      name: 'phone',
+      use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+      testMatch: 'phone.spec.ts',
+    },
   ],
 });

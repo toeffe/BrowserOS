@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createAgent, interpret, LOG_DIR, LOG_PATH, LOG_CAP_BYTES, MAX_STEPS } from './agent';
-import type { AgentOptions, LlmBridge } from './agent';
+import type { Agent, AgentOptions, LlmBridge } from './agent';
 import type { ConfirmGate, ConfirmRequest } from './confirm';
 import type { ToolGateway } from './tools';
 import { SyscallError } from '../kernel/errors';
@@ -253,6 +253,120 @@ describe('interpret', () => {
   it('requires a say for replies', () => {
     expect(interpret(json('reply', {}))).toBeNull();
   });
+
+  it('rejects a reply with a non-string say', () => {
+    expect(interpret('{"tool": "reply", "args": {}, "say": 42}')).toBeNull();
+  });
+
+  it('rejects JSON that is not an object', () => {
+    expect(interpret('42')).toBeNull();
+    expect(interpret('null')).toBeNull();
+    expect(interpret('"just a string"')).toBeNull();
+  });
+
+  it('rejects a missing or non-string tool name', () => {
+    expect(interpret('{"args": {}}')).toBeNull();
+    expect(interpret('{"tool": 42, "args": {}}')).toBeNull();
+  });
+
+  it('treats non-object args as empty', () => {
+    expect(interpret('{"tool": "list_apps", "args": "junk"}')).toEqual({
+      kind: 'tool',
+      intent: { tool: 'list_apps' },
+    });
+    expect(interpret('{"tool": "list_apps", "args": [1, 2]}')).toEqual({
+      kind: 'tool',
+      intent: { tool: 'list_apps' },
+    });
+  });
+
+  it('treats blank string args as missing', () => {
+    expect(interpret(json('open_anything', { target: '   ' }))).toBeNull();
+  });
+
+  it('tracks escapes inside strings when extracting the object', () => {
+    // JSON.parse fails on the trailing junk, so the balance scan runs; the
+    // escaped quotes inside the say string must not end the string early.
+    const raw = '{"tool": "reply", "args": {}, "say": "he said \\"hi\\" loudly"} trailing junk';
+    expect(interpret(raw)).toEqual({ kind: 'reply', say: 'he said "hi" loudly' });
+  });
+
+  it('rejects a stray backslash outside a string', () => {
+    // The scan survives the backslash, but the extracted text is not JSON.
+    expect(interpret('{"tool": "reply", \\ "args": {}, "say": "x"}')).toBeNull();
+  });
+});
+
+// ------------------------------------------------- actionToIntent the matrix
+
+describe('actionToIntent validation matrix', () => {
+  const valid: Array<[string, Record<string, unknown>, unknown]> = [
+    ['open_anything', { target: 'calculator' }, { tool: 'open_anything', target: 'calculator' }],
+    ['list_apps', {}, { tool: 'list_apps' }],
+    ['window', { target: 'files', action: 'focus' }, { tool: 'window', target: 'files', action: 'focus' }],
+    ['list_files', { path: 'projects' }, { tool: 'list_files', path: 'projects' }],
+    ['list_files', {}, { tool: 'list_files' }],
+    ['read_file', { target: 'notes.txt' }, { tool: 'read_file', target: 'notes.txt' }],
+    ['find_file', { name: 'idea', in: 'documents' }, { tool: 'find_file', name: 'idea', in: 'documents' }],
+    ['find_file', { name: 'idea' }, { tool: 'find_file', name: 'idea' }],
+    ['make_dir', { name: 'projects', in: 'documents' }, { tool: 'make_dir', name: 'projects', in: 'documents' }],
+    ['make_dir', { name: 'projects' }, { tool: 'make_dir', name: 'projects' }],
+    ['create_file', { name: 'a', content: 'b' }, { tool: 'create_file', name: 'a', content: 'b' }],
+    ['create_file', { name: 'a' }, { tool: 'create_file', name: 'a' }],
+    // overwrite/append take content by typeof, so the empty string is valid.
+    ['overwrite_file', { target: 'a', content: '' }, { tool: 'overwrite_file', target: 'a', content: '' }],
+    ['append_file', { target: 'a', content: 'b' }, { tool: 'append_file', target: 'a', content: 'b' }],
+    ['move', { from: 'a', to: 'b' }, { tool: 'move', from: 'a', to: 'b' }],
+    ['copy', { from: 'a', to: 'b' }, { tool: 'copy', from: 'a', to: 'b' }],
+    ['trash', { target: 'a' }, { tool: 'trash', target: 'a' }],
+    ['set_theme', { theme: 'dark' }, { tool: 'set_theme', theme: 'dark' }],
+    ['set_wallpaper', { name: 'dusk' }, { tool: 'set_wallpaper', name: 'dusk' }],
+    ['processes', {}, { tool: 'processes' }],
+    ['kill_process', { target: 'terminal' }, { tool: 'kill_process', target: 'terminal' }],
+    ['calculate', { expr: '1+1' }, { tool: 'calculate', expr: '1+1' }],
+    ['tetris', { command: 'start', mode: 'sprint' }, { tool: 'tetris', command: 'start', mode: 'sprint' }],
+    ['tetris', { command: 'pause' }, { tool: 'tetris', command: 'pause' }],
+    ['hush', {}, { tool: 'hush' }],
+  ];
+  for (const [tool, args, intent] of valid) {
+    it(`validates ${tool} ${JSON.stringify(args)}`, () => {
+      expect(interpret(json(tool, args))).toEqual({ kind: 'tool', intent });
+    });
+  }
+
+  const invalid: Array<[string, Record<string, unknown>]> = [
+    ['open_anything', {}],
+    ['window', { target: 'files' }], // missing action
+    ['window', { action: 'focus' }], // missing target
+    ['read_file', {}],
+    ['find_file', {}], // missing name
+    ['make_dir', {}],
+    ['create_file', {}], // missing name
+    ['overwrite_file', { target: 'a' }], // missing content
+    ['overwrite_file', { content: 'x' }], // missing target
+    ['overwrite_file', { target: 'a', content: 42 }], // content not a string
+    ['append_file', { target: 'a' }],
+    ['append_file', { content: 'x' }],
+    ['move', { from: 'a' }],
+    ['move', { to: 'b' }],
+    ['copy', { from: 'a' }],
+    ['copy', { to: 'b' }],
+    ['trash', {}],
+    ['set_theme', {}],
+    ['set_theme', { theme: 'neon' }],
+    ['set_theme', { theme: 42 }], // oneOf needs a string
+    ['set_wallpaper', {}],
+    ['kill_process', {}],
+    ['calculate', {}],
+    ['tetris', {}],
+    ['tetris', { command: 'restart' }],
+    ['tetris', { command: 42 }],
+  ];
+  for (const [tool, args] of invalid) {
+    it(`rejects ${tool} ${JSON.stringify(args)}`, () => {
+      expect(interpret(json(tool, args))).toBeNull();
+    });
+  }
 });
 
 // ------------------------------------------------------------- parser first
@@ -571,5 +685,87 @@ describe('the action log', () => {
     const agent = createAgent(h.options);
     const result = await agent.handle('what is 1 + 1');
     expect(result.say).toContain('2');
+  });
+});
+
+// ------------------------------------------------------------- agent extras
+
+describe('agent options and Stop edges', () => {
+  it('defaults now to Date.now when no clock is given', async () => {
+    const h = makeHarness({ files: { '/home/user/notes.txt': 'buy milk' } });
+    const options: AgentOptions = { ...h.options };
+    delete options.now;
+    const agent = createAgent(options);
+    const result = await agent.handle('what is 1 + 1');
+    expect(result.say).toContain('2');
+    // The log timestamp comes from the real clock, not the harness NOW.
+    const log = h.fs.files.get(LOG_PATH) ?? '';
+    expect(log).not.toContain('[2026-01-01T00:00:00.000Z]');
+  });
+
+  it('passes editorDirty through to the tool context', async () => {
+    const h = makeHarness({
+      llm: true,
+      files: { '/home/user/notes.txt': 'buy milk' },
+      script: [
+        json('append_file', { target: 'notes.txt', content: ' more' }, 'Appending'),
+        json('reply', {}, 'All done.'),
+      ],
+    });
+    const agent = createAgent({
+      ...h.options,
+      editorDirty: (path) => path === '/home/user/notes.txt',
+    });
+    const result = await agent.handle('add more to my note');
+    expect(h.asks).toHaveLength(1);
+    expect(h.asks[0]?.warning).toContain('unsaved changes');
+    expect(result.say).toBe('All done.');
+  });
+
+  it('stop when idle is a no-op', () => {
+    const h = makeHarness();
+    const agent = createAgent(h.options);
+    expect(() => agent.stop()).not.toThrow();
+    expect(agent.busy()).toBe(false);
+  });
+
+  it('Stop during a confirmation ends the turn after the step', async () => {
+    const h = makeHarness({
+      llm: true,
+      files: { '/home/user/notes.txt': 'buy milk' },
+      script: [json('trash', { target: 'notes.txt' }, 'Deleting')],
+    });
+    let agentRef: Agent | null = null;
+    const confirm: ConfirmGate = {
+      ...h.options.confirm,
+      ask: async () => {
+        // Stop lands while the tool is mid-flight; the approved action still
+        // finishes, then the loop ends with "Stopped." (plan §4.3).
+        agentRef?.stop();
+        return true;
+      },
+    };
+    const agent = createAgent({ ...h.options, confirm });
+    agentRef = agent;
+    const result = await agent.handle('get rid of my note');
+    expect(result.say).toBe('Stopped.');
+    expect(h.fs.files.has('/home/user/notes.txt')).toBe(false);
+  });
+
+  it('Stop while generation fails ends the turn', async () => {
+    const h = makeHarness({ llm: true });
+    let agentRef: Agent | null = null;
+    const failing: LlmBridge = {
+      loaded: () => true,
+      generate: async () => {
+        agentRef?.stop();
+        throw new Error('worker died');
+      },
+      cancel: () => {},
+    };
+    const agent = createAgent({ ...h.options, llm: failing });
+    agentRef = agent;
+    const result = await agent.handle('what do you think');
+    expect(result.say).toBe('Stopped.');
   });
 });

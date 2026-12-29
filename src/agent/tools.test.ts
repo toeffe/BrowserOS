@@ -10,6 +10,7 @@ import { dirname, normalizePath } from '../fs/paths';
 import { runTool } from './tools';
 import type { ToolContext, ToolGateway, TurnState } from './tools';
 import type { ConfirmRequest } from './confirm';
+import type { WindowAction } from './intents';
 
 type Handler = (params: Record<string, unknown>) => unknown;
 
@@ -697,6 +698,27 @@ describe('tetris tool', () => {
   });
 });
 
+// ------------------------------------------------------- gateway overrides
+
+/** Wrap a context's gateway so specific syscalls can be sabotaged per test. */
+function withGateway(
+  ctx: ToolContext,
+  overrides: Record<string, (params: Record<string, unknown>) => unknown>,
+): ToolContext {
+  const base = ctx.gateway;
+  return {
+    ...ctx,
+    gateway: {
+      ...base,
+      call: async (method, params) => {
+        const override = overrides[method];
+        if (override !== undefined) return override(params);
+        return base.call(method, params);
+      },
+    },
+  };
+}
+
 // ---------------------------------------------------------------- errors
 
 describe('error mapping', () => {
@@ -718,5 +740,660 @@ describe('error mapping', () => {
     const failed = await runTool({ tool: 'open_anything', target: 'notes.txt' }, broken);
     expect(failed.declined).toBe(true);
     expect(failed.say).toContain('permission');
+  });
+
+  it('maps every describeError code to its friendly line', async () => {
+    const cases: Array<[SyscallError['code'], string]> = [
+      ['ENOENT', "I couldn't find that."],
+      ['EEXIST', 'That already exists.'],
+      ['EISDIR', "That's a directory, not a file."],
+      ['ENOTDIR', 'Part of that path is not a directory.'],
+      ['ENOSPC', 'The file system is full.'],
+      ['EINVAL', 'custom failure'], // unknown codes fall through to the message
+    ];
+    for (const [code, expected] of cases) {
+      const { ctx } = makeContext({ files: NOTES });
+      const broken = withGateway(ctx, {
+        'fs.write': () => {
+          throw new SyscallError(code, 'custom failure');
+        },
+      });
+      const result = await runTool({ tool: 'create_file', name: 'fresh', content: 'x' }, broken);
+      expect(result.declined).toBe(true);
+      expect(result.say).toBe(expected);
+    }
+  });
+
+  it('maps ESRCH to the missing-process line', async () => {
+    const { ctx } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    const broken = withGateway(ctx, {
+      'proc.kill': () => {
+        throw new SyscallError('ESRCH', 'gone');
+      },
+    });
+    const result = await runTool({ tool: 'kill_process', target: 'terminal' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toBe('I cannot find that process.');
+  });
+
+  it('maps a non-Error throw to a generic line', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, {
+      'fs.write': () => {
+        throw 'not an error object';
+      },
+    });
+    const result = await runTool({ tool: 'create_file', name: 'fresh', content: 'x' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toBe('Something went wrong.');
+  });
+
+  it('maps a failure raised while planning (before confirm or run)', async () => {
+    const { ctx } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    // gateway.pid() is read during planning (planKillProcess); make it throw.
+    const broken: ToolContext = {
+      ...ctx,
+      gateway: {
+        ...ctx.gateway,
+        pid: () => {
+          throw new Error('pid unavailable');
+        },
+      },
+    };
+    const result = await runTool({ tool: 'kill_process', target: 'terminal' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toBe('pid unavailable');
+  });
+});
+
+// ------------------------------------------------------------- size formats
+
+describe('size formatting', () => {
+  it('formats KB and MB sizes when listing', async () => {
+    const { ctx } = makeContext({
+      files: {
+        '/home/user/kb.txt': 'x'.repeat(2000),
+        '/home/user/mb.txt': 'x'.repeat(3 * 1024 * 1024),
+      },
+    });
+    const result = await runTool({ tool: 'list_files' }, ctx);
+    expect(result.say).toContain('kb.txt (2.0 KB)');
+    expect(result.say).toContain('mb.txt (3.0 MB)');
+  });
+});
+
+// ------------------------------------------------------------ stat / entries
+
+describe('malformed syscall replies', () => {
+  it('treats an unexpected stat reply as missing', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, { 'fs.stat': () => ({ type: 'blob', size: 1 }) });
+    const result = await runTool({ tool: 'list_files', path: 'projects' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+  });
+
+  it('defaults a missing stat size to zero', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    // No size field: stat still resolves, and the file is reported as a file.
+    const broken = withGateway(ctx, { 'fs.stat': () => ({ type: 'file' }) });
+    const result = await runTool({ tool: 'list_files', path: 'anything' }, broken);
+    expect(result.say).toContain('not a folder');
+  });
+
+  it('treats a malformed readdir reply as empty', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, { 'fs.readdir': () => 'nope' });
+    const result = await runTool({ tool: 'list_files' }, broken);
+    expect(result.say).toContain('is empty');
+  });
+
+  it('treats a missing entries array as empty', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, { 'fs.readdir': () => ({ entries: 'no' }) });
+    const result = await runTool({ tool: 'list_files' }, broken);
+    expect(result.say).toContain('is empty');
+  });
+
+  it('skips malformed directory entries', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, {
+      'fs.readdir': () => ({
+        entries: [
+          null,
+          'x',
+          { name: 'ok.txt', type: 'file' },
+          { name: 42, type: 'file' },
+          { name: 'bad' },
+          { name: 'ok2.txt', type: 'file', size: 'big' },
+        ],
+      }),
+    });
+    const result = await runTool({ tool: 'list_files', path: 'projects' }, broken);
+    expect(result.say).toContain('ok.txt (0 bytes)');
+    expect(result.say).toContain('ok2.txt (0 bytes)');
+    expect(result.say).not.toContain('42');
+  });
+
+  it('reports when a directory cannot be opened', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, {
+      'fs.readdir': () => {
+        throw new SyscallError('EIO', 'no');
+      },
+    });
+    const result = await runTool({ tool: 'list_files' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't open");
+  });
+
+  it('handles odd read replies', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    // String data is accepted.
+    const str = withGateway(ctx, { 'fs.read': () => ({ data: 'plain text' }) });
+    const a = await runTool({ tool: 'read_file', target: 'notes.txt' }, str);
+    expect(a.say).toBe('plain text');
+    // A non-Error reply cannot be read.
+    const bad = withGateway(ctx, { 'fs.read': () => ({ data: 42 }) });
+    const b = await runTool({ tool: 'read_file', target: 'notes.txt' }, bad);
+    expect(b.declined).toBe(true);
+    expect(b.say).toContain("couldn't read");
+    // A non-object reply cannot be read either.
+    const weird = withGateway(ctx, { 'fs.read': () => 'nope' });
+    const c = await runTool({ tool: 'read_file', target: 'notes.txt' }, weird);
+    expect(c.declined).toBe(true);
+  });
+});
+
+// -------------------------------------------------------------- name search
+
+describe('name resolution edges', () => {
+  it('reports an empty target', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'read_file', target: '   ' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+  });
+
+  it('reports a missing absolute path', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'read_file', target: '/home/user/zzz.txt' }, ctx);
+    expect(result.declined).toBe(true);
+  });
+
+  it('stops the home search once the limit is reached', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    // "o" matches notes.txt at the top level; the walk into subdirectories
+    // must stop immediately because the single match slot is already full.
+    const result = await runTool({ tool: 'read_file', target: 'o' }, ctx);
+    expect(result.say).toBe('buy milk');
+  });
+
+  it('handles a home search over a directory that cannot be read', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, {
+      'fs.readdir': () => {
+        throw new SyscallError('EIO', 'no');
+      },
+    });
+    const result = await runTool({ tool: 'read_file', target: 'zzz' }, broken);
+    expect(result.declined).toBe(true);
+  });
+
+  it('falls back to untitled for an empty name', async () => {
+    const { ctx, fs } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'create_file', name: '   ', content: 'x' }, ctx);
+    expect(result.declined).toBeUndefined();
+    expect(fs.files.has('/home/user/untitled.txt')).toBe(true);
+  });
+
+  it('creates without content when none was given', async () => {
+    const { ctx, fs } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'create_file', name: 'fresh' }, ctx);
+    expect(result.declined).toBeUndefined();
+    expect(fs.files.get('/home/user/fresh.txt')).toBe('');
+  });
+});
+
+// --------------------------------------------------------------- app lookup
+
+describe('app resolution edges', () => {
+  it('refuses an empty target', async () => {
+    const { ctx, calls } = makeContext({ apps: ['calculator'] });
+    const result = await runTool({ tool: 'open_anything', target: '   ' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(callsTo(calls, 'ui.open')).toBe(0);
+  });
+
+  it('treats a failing app list as no apps', async () => {
+    const { ctx, calls } = makeContext({ apps: ['calculator'] });
+    const broken = withGateway(ctx, {
+      'ui.apps': () => {
+        throw new SyscallError('EPERM', 'no');
+      },
+    });
+    const result = await runTool({ tool: 'open_anything', target: 'calculator' }, broken);
+    expect(result.declined).toBe(true);
+    expect(callsTo(calls, 'ui.open')).toBe(0);
+  });
+
+  it('opens an app by prefix when the full name is missing', async () => {
+    const { ctx, calls } = makeContext({ apps: ['terminal'] });
+    const result = await runTool({ tool: 'open_anything', target: 'term' }, ctx);
+    expect(result.declined).toBeUndefined();
+    expect(calls).toContainEqual({ method: 'ui.open', params: { appId: 'terminal' } });
+  });
+
+  it('falls back to an app for a demonstrative that names no file', async () => {
+    const { ctx, calls } = makeContext({ apps: ['calculator'] });
+    const result = await runTool({ tool: 'open_anything', target: 'that calculator' }, ctx);
+    expect(result.declined).toBeUndefined();
+    expect(calls).toContainEqual({ method: 'ui.open', params: { appId: 'calculator' } });
+  });
+
+  it('reports a demonstrative that names nothing at all', async () => {
+    const { ctx, calls } = makeContext({ files: NOTES, apps: [] });
+    const result = await runTool({ tool: 'open_anything', target: 'that zzz' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+    expect(callsTo(calls, 'ui.open')).toBe(0);
+  });
+
+  it('reports when the app list cannot be read', async () => {
+    const { ctx } = makeContext({ apps: ['calculator'] });
+    const broken = withGateway(ctx, {
+      'ui.apps': () => {
+        throw new SyscallError('EPERM', 'no');
+      },
+    });
+    const result = await runTool({ tool: 'list_apps' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain('could not list');
+  });
+});
+
+// ------------------------------------------------------------- window edges
+
+describe('window resolution edges', () => {
+  it('falls back when ui.windows replies are malformed', async () => {
+    const replies: Array<() => unknown> = [
+      () => 'nope',
+      () => ({ windows: 'no' }),
+      () => ({ windows: [null, 'x', { pid: '3', appId: 'files' }, { pid: 3, appId: 5 }] }),
+      () => {
+        throw new SyscallError('EIO', 'no');
+      },
+    ];
+    for (const reply of replies) {
+      const { ctx } = makeContext({ windows: [{ pid: 3, appId: 'files', title: 'Files' }] });
+      const broken = withGateway(ctx, { 'ui.windows': reply });
+      const result = await runTool({ tool: 'window', target: 'files', action: 'focus' }, broken);
+      expect(result.declined).toBe(true);
+    }
+  });
+
+  it('uses the app id as the title when a window has none', async () => {
+    const { ctx } = makeContext();
+    const broken = withGateway(ctx, { 'ui.windows': () => ({ windows: [{ pid: 3, appId: 'files' }] }) });
+    const result = await runTool({ tool: 'window', target: 'files', action: 'focus' }, broken);
+    expect(result.declined).toBeUndefined();
+    expect(result.say).toContain('files');
+  });
+
+  it('refuses an empty window target', async () => {
+    const { ctx } = makeContext({ windows: [{ pid: 3, appId: 'files', title: 'Files' }] });
+    const result = await runTool({ tool: 'window', target: '   ', action: 'focus' }, ctx);
+    expect(result.declined).toBe(true);
+  });
+
+  it('reports an app that has no open window', async () => {
+    const { ctx } = makeContext({
+      apps: ['calculator'],
+      windows: [{ pid: 3, appId: 'files', title: 'Files' }],
+    });
+    const result = await runTool({ tool: 'window', target: 'calculator', action: 'focus' }, ctx);
+    expect(result.declined).toBe(true);
+  });
+
+  it('matches a window by title fragment', async () => {
+    const { ctx, calls } = makeContext({ windows: [{ pid: 3, appId: 'files', title: 'Files' }] });
+    const result = await runTool({ tool: 'window', target: 'ile', action: 'focus' }, ctx);
+    expect(result.declined).toBeUndefined();
+    expect(calls).toContainEqual({ method: 'ui.window', params: { pid: 3, action: 'focus' } });
+  });
+
+  it('prefers the resolved app id over unrelated titles', async () => {
+    // resolveWindow() finds the app first, then matches its windows by appId —
+    // the title "Something Else" must not interfere.
+    const { ctx, calls } = makeContext({
+      apps: ['files'],
+      windows: [{ pid: 7, appId: 'files', title: 'Something Else' }],
+    });
+    const result = await runTool({ tool: 'window', target: 'files', action: 'focus' }, ctx);
+    expect(result.declined).toBeUndefined();
+    expect(calls).toContainEqual({ method: 'ui.window', params: { pid: 7, action: 'focus' } });
+  });
+
+  it('reports every non-close window action', async () => {
+    const windows: WindowSeed[] = [{ pid: 3, appId: 'files', title: 'Files' }];
+    const cases: Array<[WindowAction, string]> = [
+      ['minimize', 'Minimized Files.'],
+      ['maximize', 'Maximized Files.'],
+      ['restore', 'Restored Files.'],
+      ['snapRight', 'Snapped Files to the right.'],
+    ];
+    for (const [action, expected] of cases) {
+      const { ctx } = makeContext({ windows });
+      const result = await runTool({ tool: 'window', target: 'files', action }, ctx);
+      expect(result.declined).toBeUndefined();
+      expect(result.say).toBe(expected);
+    }
+  });
+});
+
+// ---------------------------------------------------------- process edges
+
+describe('process resolution edges', () => {
+  it('ignores malformed process replies', async () => {
+    const replies: Array<() => unknown> = [
+      () => 'nope',
+      () => ({ processes: 'no' }),
+      () => ({ processes: [null, 'x', { pid: '1', name: 'a' }, { pid: 1, name: 2 }] }),
+      () => ({ processes: [{ pid: 1, name: 'ghost', state: 'exited' }] }),
+      () => {
+        throw new SyscallError('EIO', 'no');
+      },
+    ];
+    for (const reply of replies) {
+      const { ctx } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+      const broken = withGateway(ctx, { 'proc.ps': reply });
+      const result = await runTool({ tool: 'processes' }, broken);
+      expect(result.say).toBe('No processes are running.');
+    }
+  });
+
+  it('kills by pid number', async () => {
+    const { ctx, confirms, calls } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    const result = await runTool({ tool: 'kill_process', target: '2' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(result.declined).toBeUndefined();
+    expect(calls).toContainEqual({ method: 'proc.kill', params: { pid: 2, signal: 'SIGTERM' } });
+  });
+
+  it('reports a pid that is not running', async () => {
+    const { ctx, confirms } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    const result = await runTool({ tool: 'kill_process', target: '999' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('kills an app alias match', async () => {
+    const { ctx, confirms } = makeContext({
+      apps: ['terminal'],
+      processes: [{ pid: 2, name: 'terminal' }],
+    });
+    const result = await runTool({ tool: 'kill_process', target: 'shell' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(result.declined).toBeUndefined();
+  });
+
+  it('kills by name fragment', async () => {
+    const { ctx, confirms } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    const result = await runTool({ tool: 'kill_process', target: 'ermi' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(result.declined).toBeUndefined();
+  });
+
+  it('refuses an empty process target', async () => {
+    const { ctx, confirms } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    const result = await runTool({ tool: 'kill_process', target: '   ' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('reports a missing process', async () => {
+    const { ctx, confirms } = makeContext({ processes: [{ pid: 2, name: 'terminal' }] });
+    const result = await runTool({ tool: 'kill_process', target: 'zzz' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("don't see a process");
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('caps a long process list', async () => {
+    const processes: ProcessSeed[] = [];
+    for (let i = 0; i < 10; i += 1) processes.push({ pid: 100 + i, name: `app${String(i)}` });
+    const { ctx } = makeContext({ processes });
+    const result = await runTool({ tool: 'processes' }, ctx);
+    expect(result.say).toContain('and 2 more');
+  });
+});
+
+// -------------------------------------------------------------- file edges
+
+describe('file plan edges', () => {
+  it('lists an absolute path', async () => {
+    const { ctx, calls } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'list_files', path: '/home/user/projects' }, ctx);
+    expect(calls).toContainEqual({ method: 'fs.readdir', params: { path: '/home/user/projects' } });
+    expect(result.say).toContain('idea.txt');
+  });
+
+  it('reports a missing folder to list', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'list_files', path: 'zzz' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+  });
+
+  it('reports an empty folder', async () => {
+    const { ctx } = makeContext({});
+    const result = await runTool({ tool: 'list_files' }, ctx);
+    expect(result.say).toContain('is empty');
+  });
+
+  it('caps a long listing at thirty entries', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 35; i += 1) files[`/home/user/f${String(i).padStart(2, '0')}.txt`] = 'x';
+    const { ctx } = makeContext({ files });
+    const result = await runTool({ tool: 'list_files' }, ctx);
+    expect(result.say).toContain('and 5 more');
+  });
+
+  it('reports a missing read target', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'read_file', target: 'zzz.txt' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+  });
+
+  it('reports an empty file as empty', async () => {
+    const { ctx } = makeContext({ files: { '/home/user/empty.txt': '' } });
+    const result = await runTool({ tool: 'read_file', target: 'empty.txt' }, ctx);
+    expect(result.say).toBe('empty.txt is empty.');
+  });
+
+  it('finds inside an absolute directory', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'find_file', name: 'idea', in: '/home/user/projects' }, ctx);
+    expect(result.say).toContain('/home/user/projects/idea.txt');
+  });
+
+  it('reports a missing search base', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'find_file', name: 'idea', in: 'zzz' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find the folder");
+  });
+
+  it('falls back to the home folder when no base is given', async () => {
+    // No `in` at all: the missing-base message must name HOME, not undefined.
+    const { ctx } = makeContext();
+    const broken = withGateway(ctx, { 'fs.stat': () => null });
+    const result = await runTool({ tool: 'find_file', name: 'anything' }, broken);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain('/home/user');
+  });
+
+  it('skips dot entries when searching', async () => {
+    const { ctx } = makeContext({
+      files: { '/home/user/.secret.txt': 'x', '/home/user/secret.txt': 'y' },
+    });
+    const result = await runTool({ tool: 'find_file', name: 'secret' }, ctx);
+    expect(result.say).toContain('/home/user/secret.txt');
+    expect(result.say).not.toContain('.secret');
+  });
+
+  it('caps search results at ten', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 10; i += 1) files[`/home/user/a/match${String(i)}.txt`] = 'x';
+    for (let i = 0; i < 2; i += 1) files[`/home/user/b/match${String(i)}.txt`] = 'x';
+    const { ctx } = makeContext({ files });
+    const result = await runTool({ tool: 'find_file', name: 'match' }, ctx);
+    expect(result.say.split('match').length - 1).toBe(10);
+  });
+
+  it('handles a search directory that cannot be read', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, {
+      'fs.readdir': () => {
+        throw new SyscallError('EIO', 'no');
+      },
+    });
+    const result = await runTool({ tool: 'find_file', name: 'idea' }, broken);
+    expect(result.declined).toBe(true);
+  });
+
+  it('reports a folder name that a file already uses', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'make_dir', name: 'notes.txt' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain('already exists as a file');
+  });
+
+  it('refuses to write over a directory', async () => {
+    const { ctx, confirms } = makeContext({ files: NOTES });
+    // A directory literally named x.txt: create_file's name lands on it.
+    await runTool({ tool: 'make_dir', name: 'x.txt' }, ctx);
+    const result = await runTool({ tool: 'create_file', name: 'x.txt', content: 'x' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain('is a directory');
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('confirms a create when the editor has unsaved changes', async () => {
+    const { ctx, confirms, fs } = makeContext({
+      files: NOTES,
+      editorDirty: () => true,
+    });
+    const result = await runTool({ tool: 'create_file', name: 'fresh', content: 'x' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]?.warning).toContain('unsaved changes');
+    expect(result.declined).toBeUndefined();
+    expect(fs.files.get('/home/user/fresh.txt')).toBe('x');
+  });
+
+  it('overwrites after confirmation and says so', async () => {
+    const { ctx, confirms, fs } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'overwrite_file', target: 'notes.txt', content: 'new' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(result.declined).toBeUndefined();
+    expect(result.say).toContain('Overwrote');
+    expect(fs.files.get('/home/user/notes.txt')).toBe('new');
+  });
+});
+
+// -------------------------------------------------------- move/copy edges
+
+describe('move and copy edges', () => {
+  it('reports a missing move source', async () => {
+    const { ctx, confirms } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'move', from: 'zzz.txt', to: 'list.txt' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('moves onto an existing file, saying it replaces', async () => {
+    const { ctx, confirms, fs } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'move', from: 'notes.txt', to: 'list.txt' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]?.action).toContain('replacing list.txt');
+    expect(result.declined).toBeUndefined();
+    expect(fs.files.get('/home/user/list.txt')).toBe('buy milk');
+    expect(fs.files.has('/home/user/notes.txt')).toBe(false);
+  });
+
+  it('warns when moving a file the editor has open', async () => {
+    const { ctx, confirms } = makeContext({
+      files: NOTES,
+      editorDirty: (path) => path === '/home/user/notes.txt',
+    });
+    await runTool({ tool: 'move', from: 'notes.txt', to: 'moved.txt' }, ctx);
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]?.warning).toContain('unsaved changes');
+  });
+
+  it('moves onto an absolute destination', async () => {
+    const { ctx, fs } = makeContext({ files: NOTES });
+    await runTool({ tool: 'move', from: 'notes.txt', to: '/home/user/moved-absolute.txt' }, ctx);
+    expect(fs.files.get('/home/user/moved-absolute.txt')).toBe('buy milk');
+  });
+
+  it('reports a missing copy source', async () => {
+    const { ctx, confirms } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'copy', from: 'zzz.txt', to: 'backup.txt' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('falls back to zero bytes when the copy reply omits them', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    const broken = withGateway(ctx, { 'fs.copy': () => ({}) });
+    const result = await runTool({ tool: 'copy', from: 'notes.txt', to: 'backup.txt' }, broken);
+    expect(result.declined).toBeUndefined();
+    expect(result.say).toContain('(0 bytes)');
+  });
+
+  it('reports a missing trash target', async () => {
+    const { ctx, confirms } = makeContext({ files: NOTES });
+    const result = await runTool({ tool: 'trash', target: 'zzz.txt' }, ctx);
+    expect(result.declined).toBe(true);
+    expect(result.say).toContain("couldn't find");
+    expect(confirms).toHaveLength(0);
+  });
+
+  it('falls back to the generic trash path when the reply omits it', async () => {
+    const { ctx } = makeContext({ files: NOTES });
+    // The sabotaged handler never moves anything; only the reply shape matters.
+    const broken = withGateway(ctx, { 'fs.trash': () => ({}) });
+    const result = await runTool({ tool: 'trash', target: 'notes.txt' }, broken);
+    expect(result.declined).toBeUndefined();
+    expect(result.log).toContain('-> /.trash');
+  });
+});
+
+// ------------------------------------------------------- appearance / tetris
+
+describe('appearance and tetris edges', () => {
+  it('switches to the system theme', async () => {
+    const { ctx, calls } = makeContext();
+    const result = await runTool({ tool: 'set_theme', theme: 'system' }, ctx);
+    expect(calls).toContainEqual({ method: 'ui.appearance', params: { theme: 'system' } });
+    expect(result.say).toContain('system theme');
+  });
+
+  it('resumes a running game', async () => {
+    const { ctx, posts } = makeContext({ windows: [{ pid: 5, appId: 'tetris', title: 'VibeTrisimo' }] });
+    const result = await runTool({ tool: 'tetris', command: 'resume' }, ctx);
+    expect(posts).toContainEqual({ kind: 'app', payload: { type: 'agent-tetris', command: 'resume' } });
+    expect(result.say).toContain('Resuming');
+  });
+
+  it('unmutates a running game', async () => {
+    const { ctx, posts } = makeContext({ windows: [{ pid: 5, appId: 'tetris', title: 'VibeTrisimo' }] });
+    const result = await runTool({ tool: 'tetris', command: 'unmute' }, ctx);
+    expect(posts).toContainEqual({ kind: 'app', payload: { type: 'agent-tetris', command: 'unmute' } });
+    expect(result.say).toContain('Unmuting');
   });
 });

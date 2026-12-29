@@ -350,3 +350,43 @@ describe('ai service routing', () => {
     expect(ai.calls).toHaveLength(0); // the service was never reached
   });
 });
+
+describe('notify and storage routing', () => {
+  it('routes notify.show to the mounted notify service', async () => {
+    const notify = fakeService(async () => ({ ok: true }));
+    const gateway = makeGateway({ services: { notify } });
+    const outcome = await gateway.call(context(), 28, 'notify.show', { title: 't', message: 'm' });
+    expect(outcome.ok).toBe(true);
+    expect(notify.calls[0]?.method).toBe('notify.show');
+  });
+
+  it('routes storage.usage to the mounted storage service', async () => {
+    const storage = fakeService(async () => ({ usage: 1, quota: 2, reported: true }));
+    const gateway = makeGateway({ services: { storage } });
+    const outcome = await gateway.call(context(), 29, 'storage.usage', {});
+    expect(outcome.ok).toBe(true);
+    expect(storage.calls[0]?.method).toBe('storage.usage');
+  });
+
+  it('notify.* and storage.* are ENOSYS when their services are not mounted', async () => {
+    const gateway = makeGateway({});
+    const note = await gateway.call(context(), 30, 'notify.show', { title: 't', message: 'm' });
+    expect(note.ok).toBe(false);
+    if (!note.ok) expect(note.error.code).toBe('ENOSYS');
+    const usage = await gateway.call(context(), 31, 'storage.usage', {});
+    expect(usage.ok).toBe(false);
+    if (!usage.ok) expect(usage.error.code).toBe('ENOSYS');
+  });
+
+  it('refuses notify and storage without the matching capabilities', async () => {
+    const notify = fakeService();
+    const storage = fakeService();
+    const gateway = makeGateway({ services: { notify, storage } });
+    const note = await gateway.call(context(['fs.read']), 32, 'notify.show', { title: 't', message: 'm' });
+    expect(note.ok).toBe(false);
+    if (!note.ok) expect(note.error.code).toBe('EPERM');
+    const usage = await gateway.call(context(['storage']), 33, 'storage.reset', {});
+    expect(usage.ok).toBe(false);
+    if (!usage.ok) expect(usage.error.code).toBe('EPERM'); // storage.admin is a separate cap
+  });
+});

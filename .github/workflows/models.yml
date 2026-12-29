@@ -1,0 +1,90 @@
+# Slow, network-dependent suites (docs/INTEGRATION_PLAN.md §5.7): real
+# models (LLM + TTS + ASR), two-player multiplayer over real signalling, and
+# the agent accuracy eval. Not part of the deploy gate — triggered manually
+# from the Actions tab, or by CI after a release candidate is cut.
+#
+# These runs are long (the eval alone is ~60–70 min on CPU/WASM) and download
+# models from Hugging Face / jsDelivr on first use.
+
+name: Model and network tests
+
+on:
+  workflow_dispatch:
+
+# One run at a time; a new dispatch cancels an in-progress run.
+concurrency:
+  group: model-tests
+  cancel-in-progress: true
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
+      # Real MiniMind-3 LLM, real TTS, real sanoASR on a WAV fixture.
+      - run: npm run test:models
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-test-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
+      # Two browser contexts host/join/play/rematch over real PeerJS
+      # signalling. Relay-only via turn.t-tek.dev stays blocked (expired
+      # cert, docs/BLOCKED.md) and is not attempted here.
+      - run: npm run test:network
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: network-test-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
+      # 69 utterances: parser pass + Qwen3-0.6B model pass + safety pass.
+      # Results land in .cache/eval-results/ (JSON + run log).
+      - run: npm run test:eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: .cache/eval-results/
+          if-no-files-found: ignore

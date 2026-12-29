@@ -28,6 +28,12 @@ describe('parseIntent — calculate', () => {
     expect(parseIntent('17 x 23')).toEqual({ tool: 'calculate', expr: '17*23' });
   });
 
+  it('rejects expressions that contain no digits', () => {
+    // BARE_EXPR admits "x + x" (symbols only), but isMathExpr's digit guard
+    // rejects it: variables are not math.
+    expect(parseIntent('x + x')?.tool).not.toBe('calculate');
+  });
+
   it('parses bare spoken-word expressions', () => {
     expect(parseIntent('100 divided by 4')).toEqual({ tool: 'calculate', expr: '100/4' });
     expect(parseIntent('5 squared')).toEqual({ tool: 'calculate', expr: '5^2' });
@@ -131,6 +137,10 @@ describe('parseIntent — theme and wallpaper', () => {
     expect(parseIntent('set the theme to system')).toEqual({ tool: 'set_theme', theme: 'system' });
     expect(parseIntent('go light')).toEqual({ tool: 'set_theme', theme: 'light' });
     expect(parseIntent('make it dark')).toEqual({ tool: 'set_theme', theme: 'dark' });
+    // A context word plus a colour name: "the light theme" is never a window.
+    expect(parseIntent('set the light theme')).toEqual({ tool: 'set_theme', theme: 'light' });
+    // The leading-verb form accepts "automatic" as the system theme.
+    expect(parseIntent('go automatic')).toEqual({ tool: 'set_theme', theme: 'system' });
   });
 
   it('does not let "dark" steal a window command', () => {
@@ -221,6 +231,15 @@ describe('parseIntent — file creation', () => {
       tool: 'create_file',
       name: 'todo',
       content: 'do the thing',
+    });
+    // "called" buried mid-phrase still names the file: the regex lead-in only
+    // strips it when it comes directly after "file".
+    expect(parseIntent('create a file my notes called work')).toEqual({ tool: 'create_file', name: 'work' });
+    // The "name: content" colon form.
+    expect(parseIntent('create a file shopping: milk and eggs')).toEqual({
+      tool: 'create_file',
+      name: 'shopping',
+      content: 'milk and eggs',
     });
   });
 });

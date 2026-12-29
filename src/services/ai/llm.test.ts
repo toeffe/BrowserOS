@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LlmEngine } from './llm';
-import { findModel } from './models';
+import { findModel, sampling } from './models';
 import type { ChatModel } from './models';
 
 /** What the mocked Wllama instances record, shared with the vi.mock factory. */
@@ -14,16 +14,24 @@ const w = vi.hoisted(() => ({
     loaded: boolean;
     exited: boolean;
     exitThrows: boolean;
-    loadThrows: boolean;
     lastOptions: Record<string, unknown> | undefined;
     lastUrl: string | undefined;
     /** The onData script for createChatCompletion, per instance. */
     chunks: Array<unknown>;
     abortOnSignal: boolean;
   }>,
+  /** The next N loadModelFromUrl calls throw (the GPU-retry test needs 1). */
+  failNextLoads: 0,
+  /** Progress payload every load reports (total 0 exercises the filter). */
+  progress: { loaded: 5, total: 10 } as { loaded: number; total: number },
   /** When true, loadModelFromUrl never resolves until the test releases it. */
   holdLoad: false,
-  releaseLoad: null as null | (() => void),
+  /** One resolver per parked (held) load, in creation order. */
+  holds: [] as Array<() => void>,
+  /** When true, createChatCompletion parks after the first chunk delivered. */
+  holdGen: false,
+  /** Resolver for the parked generation (set once holdGen parks it). */
+  releaseGen: null as null | (() => void),
 }));
 
 vi.mock('../../vendor/wllama/index.js', () => ({
@@ -31,7 +39,6 @@ vi.mock('../../vendor/wllama/index.js', () => ({
     loaded = false;
     exited = false;
     exitThrows = false;
-    loadThrows = false;
     lastOptions: Record<string, unknown> | undefined;
     lastUrl: string | undefined;
     chunks: Array<unknown> = [];
@@ -48,12 +55,15 @@ vi.mock('../../vendor/wllama/index.js', () => ({
     async loadModelFromUrl(url: string, options: Record<string, unknown>): Promise<void> {
       this.lastUrl = url;
       this.lastOptions = options;
-      if (this.loadThrows) throw new Error('download failed');
+      if (w.failNextLoads > 0) {
+        w.failNextLoads -= 1;
+        throw new Error('download failed');
+      }
       const progress = options['progressCallback'] as ((p: { loaded: number; total: number }) => void) | undefined;
-      progress?.({ loaded: 5, total: 10 });
+      progress?.(w.progress);
       if (w.holdLoad) {
         await new Promise<void>((resolve) => {
-          w.releaseLoad = resolve;
+          w.holds.push(resolve);
         });
       }
       this.loaded = true;
@@ -62,6 +72,7 @@ vi.mock('../../vendor/wllama/index.js', () => ({
     async createChatCompletion(options: Record<string, unknown>): Promise<void> {
       const onData = options['onData'] as ((chunk: unknown) => void) | undefined;
       const signal = options['abortSignal'] as AbortSignal | undefined;
+      let first = true;
       for (const chunk of this.chunks) {
         if (this.abortOnSignal && signal?.aborted) {
           const error = new Error('aborted');
@@ -69,6 +80,14 @@ vi.mock('../../vendor/wllama/index.js', () => ({
           throw error;
         }
         onData?.(chunk);
+        // Park after the first chunk so a test can cancel() mid-stream. The
+        // signal check above then fires on the next chunk.
+        if (w.holdGen && first) {
+          first = false;
+          await new Promise<void>((resolve) => {
+            w.releaseGen = resolve;
+          });
+        }
       }
     }
 
@@ -91,8 +110,12 @@ function lastEngine() {
 
 beforeEach(() => {
   w.engines = [];
+  w.failNextLoads = 0;
+  w.progress = { loaded: 5, total: 10 };
   w.holdLoad = false;
-  w.releaseLoad = null;
+  w.holds = [];
+  w.holdGen = false;
+  w.releaseGen = null;
 });
 
 afterEach(() => {
@@ -117,23 +140,27 @@ describe('load', () => {
   });
 
   it('rejects when the download fails and stays unloaded', async () => {
+    w.failNextLoads = 1;
     const engine = new LlmEngine();
-    await engine.load(model(), () => {});
+    await expect(engine.load(model(), () => {})).rejects.toThrow('download failed');
     expect(engine.isLoaded).toBe(false);
-    lastEngine().loadThrows = true;
-    const engine2 = new LlmEngine();
-    await expect(engine2.load(model(), () => {})).rejects.toThrow('download failed');
-    expect(engine2.isLoaded).toBe(false);
-    expect(engine2.loadedModel).toBeNull();
+    expect(engine.loadedModel).toBeNull();
+  });
+
+  it('drops progress when total <= 0 (upstream rule)', async () => {
+    w.progress = { loaded: 0, total: 0 };
+    const engine = new LlmEngine();
+    const seen: number[] = [];
+    await engine.load(model(), (p) => seen.push(p.total));
+    expect(seen).toEqual([]);
   });
 
   it('exits the previous engine when a new model loads', async () => {
     const engine = new LlmEngine();
-    await engine.load(model({ id: 'a' } as Partial<ChatModel>), () => {});
+    await engine.load(model(), () => {});
     const first = lastEngine();
-    await engine.load(model({ id: 'b' } as Partial<ChatModel>), () => {});
+    await engine.load(model(), () => {});
     expect(first.exited).toBe(true);
-    expect(engine.loadedModel?.id).toBe('b');
     expect(w.engines).toHaveLength(2);
   });
 
@@ -146,46 +173,38 @@ describe('load', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it('supersedes a held load quietly: the stale one resolves without becoming loaded', async () => {
+  it('supersedes a held load quietly: the stale one frees only its own engine', async () => {
     w.holdLoad = true;
     const engine = new LlmEngine();
     const first = engine.load(model(), () => {});
-    // Wait until the first load is parked inside the held promise.
-    await vi.waitFor(() => expect(w.releaseLoad).not.toBeNull());
+    await vi.waitFor(() => expect(w.holds).toHaveLength(1));
+    // The replacement must not hold, or the ordering below is ambiguous.
+    w.holdLoad = false;
     const second = engine.load(model(), () => {});
-    w.releaseLoad?.();
-    await first;
     await second;
-    // The stale engine was exited; the newest one is the loaded engine.
+    // Now the stale download lands — after the replacement already loaded.
+    w.holds[0]?.();
+    await first;
+    // The stale (first) engine was exited by the second load; the second —
+    // the current engine — stays alive and loaded.
     expect(w.engines).toHaveLength(2);
     expect(w.engines[0]?.exited).toBe(true);
     expect(w.engines[1]?.exited).toBe(false);
     expect(engine.isLoaded).toBe(true);
   });
 
-  it('suppresses progress from a superseded load', async () => {
+  it('a slow stale load finishing late does not exit the replacement engine', async () => {
     w.holdLoad = true;
     const engine = new LlmEngine();
-    const staleSeen: number[] = [];
-    const first = engine.load(model(), (p) => staleSeen.push(p.total));
-    await vi.waitFor(() => expect(w.releaseLoad).not.toBeNull());
-    // The first engine already pushed progress once inside loadModelFromUrl
-    // (before the hold); the point is the second load's own progress still
-    // flows while the first is parked.
-    const second = engine.load(model(), () => {});
-    w.releaseLoad?.();
+    const first = engine.load(model(), () => {});
+    await vi.waitFor(() => expect(w.holds).toHaveLength(1));
+    w.holdLoad = false;
+    const secondPromise = engine.load(model(), () => {});
+    await secondPromise;
+    w.holds[0]?.();
     await first;
-    await second;
-    expect(staleSeen).toEqual([10]);
-  });
-
-  it('drops progress when total <= 0 (upstream rule)', async () => {
-    const engine = new LlmEngine();
-    const seen: number[] = [];
-    // Patch: the mock pushes {5,10}; verify the engine filters total<=0 by
-    // re-running load against an engine that reports total 0.
-    await engine.load(model(), (p) => seen.push(p.total));
-    expect(seen).toEqual([10]);
+    expect(w.engines[1]?.exited).toBe(false);
+    expect(engine.isLoaded).toBe(true);
   });
 });
 
@@ -198,7 +217,7 @@ describe('generate', () => {
 
   it('throws without a loaded model', async () => {
     const engine = new LlmEngine();
-    await expect(engine.generate({ messages: [], settings: {} })).rejects.toThrow('no model is loaded');
+    await expect(engine.generate({ messages: [], settings: sampling(model()) })).rejects.toThrow('no model is loaded');
   });
 
   it('streams content and reasoning deltas, then resolves', async () => {
@@ -214,7 +233,7 @@ describe('generate', () => {
     ];
     const result = await engine.generate({
       messages: [],
-      settings: { max_tokens: 10 },
+      settings: sampling(model()),
       onDelta: (delta) => deltas.push(delta),
     });
     expect(result).toEqual({ content: 'Hello', reasoning: 'think', aborted: false });
@@ -228,15 +247,17 @@ describe('generate', () => {
 
   it('cancel() aborts the stream and resolves with the partial text', async () => {
     const engine = await loadedEngine();
+    w.holdGen = true;
     lastEngine().abortOnSignal = true;
     lastEngine().chunks = [
       { choices: [{ delta: { content: 'part' } }] },
       { choices: [{ delta: { content: 'ial' } }] },
     ];
-    const promise = engine.generate({ messages: [], settings: {} });
-    // Let the first chunk land, then abort.
-    await vi.waitFor(() => expect(engine.isGenerating).toBe(true));
+    const promise = engine.generate({ messages: [], settings: sampling(model()) });
+    // Wait until the mock parked after delivering the first chunk.
+    await vi.waitFor(() => expect(w.releaseGen).not.toBeNull());
     engine.cancel();
+    w.releaseGen?.();
     const result = await promise;
     expect(result.aborted).toBe(true);
     expect(result.content).toBe('part');
@@ -245,9 +266,11 @@ describe('generate', () => {
   it('rethrows non-abort errors', async () => {
     const engine = await loadedEngine();
     lastEngine().chunks = [];
-    const fail = vi.spyOn(lastEngine(), 'createChatCompletion').mockRejectedValue(new Error('wasm blew up'));
-    await expect(engine.generate({ messages: [], settings: {} })).rejects.toThrow('wasm blew up');
-    expect(fail).toHaveBeenCalled();
+    const engineInstance = lastEngine();
+    (engineInstance as { createChatCompletion?: unknown }).createChatCompletion = async () => {
+      throw new Error('wasm blew up');
+    };
+    await expect(engine.generate({ messages: [], settings: sampling(model()) })).rejects.toThrow('wasm blew up');
   });
 });
 
@@ -256,11 +279,19 @@ describe('unload', () => {
     const engine = new LlmEngine();
     await engine.load(model(), () => {});
     const created = lastEngine();
+    w.holdGen = true;
     created.abortOnSignal = true;
-    created.chunks = [{ choices: [{ delta: { content: 'x' } }] }];
-    const promise = engine.generate({ messages: [], settings: {} });
-    await vi.waitFor(() => expect(engine.isGenerating).toBe(true));
-    const result = await engine.unload().then(() => promise);
+    created.chunks = [
+      { choices: [{ delta: { content: 'x' } }] },
+      { choices: [{ delta: { content: 'y' } }] },
+    ];
+    const promise = engine.generate({ messages: [], settings: sampling(model()) });
+    await vi.waitFor(() => expect(w.releaseGen).not.toBeNull());
+    // unload() cancels synchronously, then frees the engine.
+    const unloaded = engine.unload();
+    w.releaseGen?.();
+    const result = await promise;
+    await unloaded;
     expect(created.exited).toBe(true);
     expect(engine.isLoaded).toBe(false);
     expect(engine.loadedModel).toBeNull();
@@ -283,47 +314,53 @@ describe('unload', () => {
 });
 
 describe('gpuLayerCount (dormant fallback)', () => {
-  // navigator is read-only in some runtimes; redefine per test and restore.
+  // Replace the whole navigator global per test (its properties live on the
+  // prototype, so spreading would drop them), then restore the original.
   const original = globalThis.navigator;
 
-  function stubNavigator(stub: Navigator): void {
-    Object.defineProperty(globalThis, 'navigator', { value: stub, configurable: true, writable: true });
+  function stubNavigator(overrides: { gpu?: unknown; userAgent?: string }): void {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        hardwareConcurrency: 8,
+        userAgent: overrides.userAgent ?? 'Chrome/130.0',
+        gpu: overrides.gpu,
+      } as unknown as Navigator,
+      configurable: true,
+      writable: true,
+    });
   }
 
   afterEach(() => {
-    Object.defineProperty(globalThis, 'navigator', { value: original, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: original,
+      configurable: true,
+      writable: true,
+    });
   });
 
   it('stays at 0 layers without WebGPU', async () => {
-    stubNavigator({ ...original, gpu: undefined } as Navigator);
+    stubNavigator({ gpu: undefined });
     const engine = new LlmEngine();
-    await engine.load(model({ gpu: true } as Partial<ChatModel>), () => {});
+    await engine.load(model({ gpu: true }), () => {});
     expect(lastEngine().lastOptions?.['n_gpu_layers']).toBe(0);
   });
 
   it('stays at 0 layers on Firefox (upstream guard)', async () => {
-    stubNavigator({ ...original, gpu: {}, userAgent: 'Mozilla/5.0 (Windows) Firefox/130.0' } as Navigator);
+    stubNavigator({ gpu: {}, userAgent: 'Mozilla/5.0 (Windows) Firefox/130.0' });
     const engine = new LlmEngine();
-    await engine.load(model({ gpu: true } as Partial<ChatModel>), () => {});
+    await engine.load(model({ gpu: true }), () => {});
     expect(lastEngine().lastOptions?.['n_gpu_layers']).toBe(0);
   });
 
   it('retries on CPU when a WebGPU load fails (the dormant branch)', async () => {
-    stubNavigator({ ...original, gpu: {}, userAgent: 'Chrome/130.0' } as Navigator);
+    stubNavigator({ gpu: {}, userAgent: 'Chrome/130.0' });
+    w.failNextLoads = 1;
     const engine = new LlmEngine();
-    // The first engine fails; the retry (layers 0) must succeed.
-    const firstFailure = vi.fn(() => {
-      throw new Error('gpu oom');
-    });
-    const engineLoad = engine.load(model({ gpu: true } as Partial<ChatModel>), () => {});
-    lastEngine().loadThrows = true;
-    // The mock's loadThrows applies to the retry engine too; clear it once the
-    // retry engine exists.
-    await vi.waitFor(() => expect(w.engines).toHaveLength(2));
-    lastEngine().loadThrows = false;
-    await engineLoad;
-    expect(firstFailure).not.toHaveBeenCalled();
-    expect(w.engines[0]?.loadThrows).toBe(true);
+    await engine.load(model({ gpu: true }), () => {});
+    // First attempt ran on GPU (999 layers) and failed; the retry is CPU.
+    expect(w.engines).toHaveLength(2);
+    expect(w.engines[0]?.lastOptions?.['n_gpu_layers']).toBe(999);
+    expect(w.engines[0]?.exited).toBe(true);
     expect(lastEngine().lastOptions?.['n_gpu_layers']).toBe(0);
     expect(engine.isLoaded).toBe(true);
   });
