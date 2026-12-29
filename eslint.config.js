@@ -40,6 +40,23 @@ export default tseslint.config(
     },
   },
   {
+    // The agent eval harness (scripts/eval-agent/run.mjs): a Node script that
+    // drives the real preview build in a headless browser. `setTimeout` is the
+    // Node timer used to poll the preview server; `window` appears only inside
+    // the functions handed to page.evaluate()/waitForFunction(), which are
+    // serialized into the page and run there, never in Node.
+    files: ['scripts/eval-agent/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+        window: 'readonly',
+      },
+    },
+  },
+  {
     // The service worker (public/sw.js) runs in the browser's worker scope:
     // `self`, `caches`, `fetch`, `Response` and friends are not declared to
     // ESLint's parser config, so no-undef is lifted for it — the same reason

@@ -10,7 +10,9 @@
 import { EventBus } from './kernel/bus';
 import { Kernel } from './kernel/kernel';
 import type { SyscallOutcome } from './kernel/gateway';
-import type { ProcessInfo, UiWindowInfo } from './kernel/syscalls';
+import type { ProcessInfo, UiWindowInfo, AiChatMessage } from './kernel/syscalls';
+import { parseIntent, type Intent } from './agent/intents';
+import { SYSTEM_PROMPT, DEFAULT_GEN_PARAMS, RETRY_PROMPT, interpret, type Interpretation } from './agent/agent';
 import { getManifest } from './apps/registry';
 import { FsService } from './fs/service';
 import { IndexedDbStore } from './fs/store';
@@ -80,6 +82,21 @@ interface NovaosBridge {
   aiEvents(): AiPush[];
   /** Live AI engine state: loaded model, generation, speech and mic. */
   aiState(): AiState;
+  /**
+   * The agent's deterministic stages — the parser, the LLM fallback's request
+   * builder and the model-output validator. The eval harness
+   * (scripts/eval-agent) drives them through the app's own code paths; like
+   * the rest of the bridge, test builds only.
+   */
+  agent: {
+    parse(text: string): Intent | null;
+    fallbackRequest(text: string): {
+      messages: AiChatMessage[];
+      params: Record<string, unknown>;
+      retryPrompt: string;
+    };
+    interpret(raw: string): Interpretation | null;
+  };
 }
 
 async function boot(): Promise<void> {
@@ -305,6 +322,20 @@ async function boot(): Promise<void> {
       },
       aiEvents: () => [...aiPushes],
       aiState: () => ai.state(),
+      agent: {
+        parse: (text) => parseIntent(text),
+        fallbackRequest: (text) => ({
+          // Exactly what runLlmLoop() sends on step one of a fresh turn: the
+          // system prompt, the utterance, and the tool-selection defaults.
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: text },
+          ],
+          params: { ...DEFAULT_GEN_PARAMS },
+          retryPrompt: RETRY_PROMPT,
+        }),
+        interpret: (raw) => interpret(raw),
+      },
     };
     Object.defineProperty(window, 'novaos', { value: bridge, configurable: true });
   }

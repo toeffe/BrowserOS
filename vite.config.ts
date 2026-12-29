@@ -28,5 +28,14 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
     exclude: ['e2e/**', 'node_modules/**', 'dist/**', '.cache/**', 'logs/**'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html'],
+      // Plan §5.1: at least 90% lines and branches for the new kernel, agent
+      // and AI service code — the modules phases 1–4 added. The rest of the
+      // app (UI apps, desktop glue, services) is exercised by the e2e suite.
+      include: ['src/kernel/**/*.ts', 'src/agent/**/*.ts', 'src/services/ai/**/*.ts'],
+      thresholds: { lines: 90, branches: 90 },
+    },
   },
 });

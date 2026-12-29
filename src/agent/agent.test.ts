@@ -5,7 +5,7 @@
 // the LLM bridge is scripted.
 
 import { describe, expect, it } from 'vitest';
-import { createAgent, LOG_DIR, LOG_PATH, LOG_CAP_BYTES, MAX_STEPS } from './agent';
+import { createAgent, interpret, LOG_DIR, LOG_PATH, LOG_CAP_BYTES, MAX_STEPS } from './agent';
 import type { AgentOptions, LlmBridge } from './agent';
 import type { ConfirmGate, ConfirmRequest } from './confirm';
 import type { ToolGateway } from './tools';
@@ -202,6 +202,58 @@ function makeHarness(options: HarnessOptions = {}): Harness {
 function json(tool: string, args: Record<string, unknown>, say?: string): string {
   return JSON.stringify({ tool, args, ...(say !== undefined ? { say } : {}) });
 }
+
+// ------------------------------------------------------- interpret (strict)
+
+describe('interpret', () => {
+  it('parses a clean tool object', () => {
+    expect(interpret(json('open_anything', { target: 'calculator' }))).toEqual({
+      kind: 'tool',
+      intent: { tool: 'open_anything', target: 'calculator' },
+    });
+  });
+
+  it('parses a fenced object', () => {
+    const raw = '```json\n' + json('reply', {}, 'Hi.') + '\n```';
+    expect(interpret(raw)).toEqual({ kind: 'reply', say: 'Hi.' });
+  });
+
+  it('tolerates junk after the object (small models append fragments)', () => {
+    const raw = json('open_anything', { target: 'files' }) + ', "say": "Opening files..."';
+    expect(interpret(raw)).toEqual({
+      kind: 'tool',
+      intent: { tool: 'open_anything', target: 'files' },
+    });
+    expect(interpret(json('set_theme', { theme: 'light' }) + '.')).toEqual({
+      kind: 'tool',
+      intent: { tool: 'set_theme', theme: 'light' },
+    });
+  });
+
+  it('keeps braces inside strings out of the balance scan', () => {
+    const raw = json('create_file', { name: 'a{b}.txt', content: 'x } y' });
+    expect(interpret(raw)).toEqual({
+      kind: 'tool',
+      intent: { tool: 'create_file', name: 'a{b}.txt', content: 'x } y' },
+    });
+  });
+
+  it('rejects text with no balanced object', () => {
+    expect(interpret('not json at all')).toBeNull();
+    expect(interpret('{"tool": "open_anything"')).toBeNull();
+    expect(interpret('')).toBeNull();
+  });
+
+  it('rejects unknown tools and bad arg shapes even inside balanced JSON', () => {
+    expect(interpret(json('launch_missiles', {}))).toBeNull();
+    expect(interpret(json('window', { target: 'files', action: 'explode' }))).toBeNull();
+    expect(interpret(json('read_file', {}))).toBeNull();
+  });
+
+  it('requires a say for replies', () => {
+    expect(interpret(json('reply', {}))).toBeNull();
+  });
+});
 
 // ------------------------------------------------------------- parser first
 

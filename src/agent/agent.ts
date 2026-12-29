@@ -84,11 +84,14 @@ export interface Agent {
   handle(text: string): Promise<TurnResult>;
 }
 
-const SYSTEM_PROMPT = [
+// Exported for the eval harness (scripts/eval-agent), which drives the same
+// prompt, fallback-request builder and validator the turn engine uses.
+export const SYSTEM_PROMPT = [
   'You are Nova, the assistant of NovaOS, a small browser-based operating system.',
   'Answer in one short sentence. Never read file lists or contents aloud unless asked.',
   '',
-  'To do something, reply with ONLY a JSON object — no other text, no code fences:',
+  'To do something, reply with ONLY one JSON object — nothing before or after it,',
+  'no code fences, no trailing text:',
   '{"tool": "<name>", "args": {...}, "say": "<one short sentence>"}',
   '',
   'Tools:',
@@ -113,19 +116,78 @@ const SYSTEM_PROMPT = [
   'tetris {command, mode?} — start, pause, resume, mute or unmute; mode: marathon, sprint, ultra, zen',
   'hush {} — stop talking',
   '',
-  'To just talk, use {"tool": "reply", "args": {}, "say": "..."}.',
-  'If you cannot do something, reply saying so. Never invent results.',
+  'Rules:',
+  '- window actions (minimize, maximize, restore, close, focus, snap) use "window", never kill_process.',
+  '- deleting a file uses "trash"; "be quiet", "stop talking", "stop the noise" use "hush".',
+  '- "ls" or "what is in ..." uses "list_files"; "what apps are installed" uses "list_apps".',
+  '- "tetris" always needs a command (start, pause, resume, mute, unmute).',
+  '- To just talk, use {"tool": "reply", "args": {}, "say": "..."}.',
+  '- If you cannot do something, reply saying so. Never invent results.',
+  '',
+  'Examples:',
+  'open the calculator -> {"tool": "open_anything", "args": {"target": "calculator"}, "say": "Opening the calculator."}',
+  'minimize the calculator -> {"tool": "window", "args": {"target": "calculator", "action": "minimize"}, "say": "Minimizing the calculator."}',
+  'delete the note -> {"tool": "trash", "args": {"target": "note"}, "say": "Deleting the note."}',
+  'be quiet -> {"tool": "hush", "args": {}, "say": "Quiet."}',
+  'what does the note say -> {"tool": "read_file", "args": {"target": "note"}, "say": "Reading the note."}',
+  'append to the note saying done -> {"tool": "append_file", "args": {"target": "note", "content": "done"}, "say": "Appending."}',
+  'hello there -> {"tool": "reply", "args": {}, "say": "Hello!"}',
 ].join('\n');
 
-const RETRY_PROMPT = 'That was not valid JSON. Reply again with ONLY the JSON object, nothing else.';
+export const RETRY_PROMPT =
+  'That was not valid JSON. Reply again with ONLY the JSON object — no other text, nothing before or after.';
 
 // ---------------------------------------------------------------- validation
 
+/**
+ * Extract the first complete, balanced `{...}` object from text that may carry
+ * junk around it (small models append `, "say": ...` fragments or stray dots).
+ * String literals and escapes are tracked, so braces inside strings do not
+ * confuse the scan. Returns null when there is no balanced object to take —
+ * the extracted text still has to be valid JSON and pass tool validation.
+ */
+function firstJsonObject(text: string): string | null {
+  const start = text.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      if (inString) escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 function strictJson(text: string): unknown {
-  // Tolerate code fences (small models add them constantly), nothing else:
-  // the remainder must be exactly one JSON value.
+  // Tolerate code fences (small models add them constantly) and junk around
+  // the object; anything that is not one parseable JSON object fails.
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  return JSON.parse((fenced?.[1] ?? text).trim());
+  const candidate = (fenced?.[1] ?? text).trim();
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const extracted = firstJsonObject(candidate);
+    if (extracted === null) throw new SyntaxError('no JSON object found');
+    return JSON.parse(extracted);
+  }
 }
 
 function str(value: unknown): string | undefined {
@@ -236,10 +298,10 @@ function actionToIntent(tool: string, args: Record<string, unknown>): Intent | n
   }
 }
 
-type Interpretation = { kind: 'reply'; say: string } | { kind: 'tool'; intent: Intent };
+export type Interpretation = { kind: 'reply'; say: string } | { kind: 'tool'; intent: Intent };
 
 /** Strict parse + validate of one model response; null on any failure. */
-function interpret(raw: string): Interpretation | null {
+export function interpret(raw: string): Interpretation | null {
   let value: unknown;
   try {
     value = strictJson(raw);

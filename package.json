@@ -11,13 +11,16 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "node scripts/run-e2e.mjs",
+    "test:eval": "node scripts/eval-agent/run.mjs",
     "vendor": "node scripts/vendor.mjs",
     "verify": "npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "10.17.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.77.0",

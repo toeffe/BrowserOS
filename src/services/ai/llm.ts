@@ -90,8 +90,11 @@ export class LlmEngine {
     }
     if (myLoad !== this.runId) return;
     const layers = gpuLayerCount(model);
-    const engine = new Wllama({ default: WASM_URL });
-    this.engine = engine;
+    // `own` tracks the engine this load created (the CPU retry replaces it);
+    // the stale cleanup below must only free our own engine, never a newer
+    // load's — a slow first load must not exit a replacement.
+    let own: Wllama = new Wllama({ default: WASM_URL });
+    this.engine = own;
     const loadOptions = (nGpu: number): LoadModelParams => ({
       n_ctx: model.nCtx,
       n_batch: 512,
@@ -107,27 +110,26 @@ export class LlmEngine {
       },
     });
     try {
-      await engine.loadModelFromUrl(model.url, loadOptions(layers));
+      await own.loadModelFromUrl(model.url, loadOptions(layers));
     } catch (gpuErr) {
       // Dormant fallback: no catalog model sets gpu, so layers is always 0
       // and this branch never runs. Kept per docs/INTEGRATION_PLAN.md §3.
       if (layers === 0 || myLoad !== this.runId) throw gpuErr;
       try {
-        await engine.exit();
+        await own.exit();
       } catch (error) {
         console.warn(error);
       }
       if (myLoad !== this.runId) return;
-      const retry = new Wllama({ default: WASM_URL });
-      this.engine = retry;
-      await retry.loadModelFromUrl(model.url, loadOptions(0));
+      own = new Wllama({ default: WASM_URL });
+      this.engine = own;
+      await own.loadModelFromUrl(model.url, loadOptions(0));
     }
-    // Superseded mid-load (or by unload): free the engine and stop.
+    // Superseded mid-load (or by unload): free our own engine and stop.
     if (myLoad !== this.runId) {
-      const stale = this.engine;
-      this.engine = null;
+      if (this.engine === own) this.engine = null;
       try {
-        await stale?.exit();
+        await own.exit();
       } catch (error) {
         console.warn(error);
       }
