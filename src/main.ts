@@ -32,6 +32,7 @@ import { TaskManagerGlue } from './apps/taskmanager/glue';
 import { CalculatorGlue } from './apps/calculator/glue';
 import { ImageViewerGlue } from './apps/imageviewer/glue';
 import { SnakeGlue } from './apps/snake/glue';
+import { SpinGlue } from './apps/spin/glue';
 import { TetrisGlue } from './apps/tetris/glue';
 import { AssistantGlue } from './apps/assistant/glue';
 import { EditorDirtyTracker } from './apps/editor/dirty';
@@ -179,6 +180,10 @@ async function boot(): Promise<void> {
         }
         case 'snake':
           return new SnakeGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'spin':
+          // Spin explains itself on the main thread: the worker is stuck in
+          // its endless loop by design, so the UI must not depend on it.
+          return new SpinGlue({ window: context.window });
         case 'tetris': {
           const glue = new TetrisGlue({ window: context.window });
           tetrisGlue = glue;
@@ -204,7 +209,8 @@ async function boot(): Promise<void> {
           return glue;
         }
         default:
-          // Headless apps (spin) need no glue.
+          // Nothing else is headless — every installed app with a UI has a
+          // case above.
           return undefined;
       }
     },

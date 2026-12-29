@@ -28,9 +28,9 @@ export interface GameState {
   status: GameStatus;
 }
 
-export const GRID_SIZE = 12;
+export const GRID_SIZE = 18;
 /** Milliseconds between ticks while running. */
-export const TICK_MS = 160;
+export const TICK_MS = 130;
 
 const DELTAS: Record<Direction, Point> = {
   up: { x: 0, y: -1 },
@@ -96,9 +96,14 @@ export function turn(state: GameState, direction: Direction): GameState {
   return { ...state, pending: direction };
 }
 
-/** Begin (or resume) the game. */
-export function start(state: GameState): GameState {
+/**
+ * Begin (or resume) the game. Starting from `over` rebuilds a fresh board,
+ * so "Play again" actually plays — the dead snake would die on the next
+ * tick otherwise.
+ */
+export function start(state: GameState, rng: Rng = Math.random): GameState {
   if (state.status === 'running') return state;
+  if (state.status === 'over') return { ...createState(rng), status: 'running' };
   return { ...state, status: 'running' };
 }
 

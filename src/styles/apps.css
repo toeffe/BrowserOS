@@ -583,55 +583,121 @@
 
 /* -------------------------------------------------------- Calculator app */
 
+/* Windows 11-style keypad: expression line over a large right-aligned
+   result, then a 4 x 6 pad that fills the window and grows with it. */
+
 .nova-calc {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  min-height: 100%;
-}
-
-.nova-calc-row {
-  display: flex;
   gap: 8px;
-  align-items: center;
+  height: 100%;
+  padding: 8px;
+  box-sizing: border-box;
 }
 
-.nova-calc-input {
-  flex: 1;
+/* The root is a focus proxy for the keyboard; the buttons inside keep
+   their own focus-visible rings. */
+.nova-calc:focus-visible {
+  outline: none;
+}
+
+.nova-calc-top {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nova-calc-history-toggle {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.nova-calc-history {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-alt);
+  padding: 4px;
+}
+
+.nova-calc-history[hidden] {
+  display: none;
+}
+
+.nova-calc-history-item {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 15px;
-  padding: 8px 10px;
+  font-size: 13px;
+  text-align: right;
+  padding: 4px 8px;
+  cursor: pointer;
 }
 
-.nova-calc-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+.nova-calc-history-item:hover {
+  background: var(--accent-soft);
 }
 
-.nova-calc-controls {
-  display: flex;
-  gap: 6px;
+.nova-calc-history-empty {
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: right;
+  padding: 4px 8px;
 }
 
-.nova-calc-result {
-  font-family: var(--mono);
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--ink);
+.nova-calc-expr {
+  text-align: right;
+  color: var(--ink-soft);
+  font-size: 13px;
   min-height: 1.4em;
 }
 
-.nova-calc-error {
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+.nova-calc-result {
+  text-align: right;
+  font: 600 clamp(28px, 8vw, 46px) var(--sans);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* A refusal prints in the result line, in smaller danger-red type. */
+.nova-calc-result--error {
+  font-size: 20px;
   color: var(--danger);
-  font-size: 13px;
+}
+
+.nova-calc-pad {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(6, minmax(36px, 1fr));
+  gap: 2px;
+}
+
+.nova-calc-pad .nova-calc-btn {
+  font-size: 16px;
+}
+
+.nova-calc-pad .nova-calc-btn--digit {
+  background: var(--surface-alt);
+  font-weight: 600;
+}
+
+.nova-calc-pad .nova-calc-btn--digit:hover {
+  background: var(--accent-soft);
+}
+
+.nova-calc-pad .nova-calc-btn--equals {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.nova-calc-pad .nova-calc-btn--equals:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--ink));
 }
 
 /* --------------------------------------------------- Image Viewer app */
@@ -693,35 +759,62 @@
 
 /* ------------------------------------------------------------ Snake app */
 
+/* Score/Best/Pause header, a square board that fills the stage at any
+   window size (container queries), and a centered overlay for Play /
+   Resume / Play again. */
+
 .nova-snake {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  min-height: 100%;
-  align-items: center;
-}
-
-.nova-snake-controls {
-  display: flex;
   gap: 8px;
-  align-self: flex-start;
+  height: 100%;
+  padding: 10px;
+  box-sizing: border-box;
 }
 
-.nova-snake-status {
+/* The root is a focus proxy for the keyboard; the buttons keep their own
+   focus-visible rings. */
+.nova-snake:focus-visible {
+  outline: none;
+}
+
+.nova-snake-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 13px;
   color: var(--ink-soft);
-  align-self: flex-start;
+}
+
+.nova-snake-score {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nova-snake-best {
+  flex: 1;
+  text-align: center;
+}
+
+.nova-snake-stage {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
 }
 
 .nova-snake-grid {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  width: min(100%, 360px);
+  position: relative;
+  width: min(100cqw, 100cqh);
   aspect-ratio: 1;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  display: grid;
+  grid-template: repeat(var(--n), 1fr) / repeat(var(--n), 1fr);
   background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 .nova-snake-cell {
@@ -729,16 +822,86 @@
 }
 
 .nova-snake-cell--body {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 75%, transparent);
+  border-radius: 25%;
 }
 
 .nova-snake-cell--head {
   background: var(--accent);
+  border-radius: 35%;
 }
 
 .nova-snake-cell--food {
-  background: var(--warn);
+  background: var(--danger);
   border-radius: 50%;
+  transform: scale(0.8);
+}
+
+/* Absolutely positioned, so the overlay never takes a grid cell. */
+.nova-snake-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.nova-snake-overlay[hidden] {
+  display: none;
+}
+
+.nova-snake-overlay .nova-snake-btn {
+  font-size: 18px;
+  padding: 12px 32px;
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.nova-snake-overlay .nova-snake-btn:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--ink));
+}
+
+.nova-snake-overlay-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nova-snake-overlay-text[hidden] {
+  display: none;
+}
+
+/* The live status line: announced to assistive tech, invisible on screen. */
+.nova-snake-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ------------------------------------------------------------ Spin app */
+
+/* The hang-test explainer. It renders on the main thread while the worker
+   is stuck, so it must never wait on the process it is demonstrating. */
+
+.nova-spin {
+  padding: 20px;
+  line-height: 1.5;
+}
+
+.nova-spin h2 {
+  margin: 0 0 8px;
+  color: var(--warn);
+  font-size: 18px;
 }
 
 @media (prefers-reduced-motion: reduce) {

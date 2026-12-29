@@ -56,7 +56,10 @@ export function tokenize(source: string): Token[] {
       continue;
     }
     if ((char >= '0' && char <= '9') || char === '.') {
-      const match = /^\d+(?:\.\d+)?|\.\d+/.exec(source.slice(index));
+      // Exponent notation is accepted too: formatResult prints 1e+21 for
+      // huge results, and the tokenizer must read that back so a result
+      // can be reused as-is.
+      const match = /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i.exec(source.slice(index));
       if (match === null) throw new Error(`unexpected character "${char}"`);
       const text = match[0];
       const value = Number.parseFloat(text);
@@ -206,11 +209,12 @@ export function evaluate(source: string): number {
 }
 
 /**
- * Render a result for the display: float noise beyond 9 decimal places is
- * trimmed so 0.1 + 0.2 shows 0.3 instead of 0.30000000000000004.
+ * Render a result for the display: 12 significant digits, so float noise is
+ * trimmed (0.1 + 0.2 shows 0.3) but tiny values like 1e-10 survive instead
+ * of rounding to 0. Huge values print in exponent notation (1e+21), which
+ * the tokenizer accepts back.
  */
 export function formatResult(value: number): string {
   if (!Number.isFinite(value)) return String(value);
-  const rounded = Math.round(value * 1e9) / 1e9;
-  return String(rounded);
+  return String(Number(value.toPrecision(12)));
 }

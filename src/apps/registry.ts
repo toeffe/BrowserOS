@@ -7,7 +7,7 @@ import type { AppManifest } from '../kernel/syscalls';
 
 export const SPIN_MANIFEST: AppManifest = {
   id: 'spin',
-  name: 'Spin',
+  name: 'Spin (Hang Test)',
   icon:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
     '<path d="M12 3a9 9 0 1 1-9 9"/>' +
@@ -109,6 +109,7 @@ export const CALCULATOR_MANIFEST: AppManifest = {
     'minus. The maths runs in the app\'s worker, unit tested.',
   keywords: ['calculator', 'math', 'arithmetic', 'compute', 'numbers'],
   permissions: [],
+  defaultSize: { w: 340, h: 540 },
 };
 
 export const IMAGEVIEWER_MANIFEST: AppManifest = {
@@ -140,6 +141,7 @@ export const SNAKE_MANIFEST: AppManifest = {
     'grow. The rules are pure logic with unit tests.',
   keywords: ['snake', 'game', 'arcade', 'classic', 'play'],
   permissions: [],
+  defaultSize: { w: 520, h: 600 },
 };
 
 export const TETRIS_MANIFEST: AppManifest = {

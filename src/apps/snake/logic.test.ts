@@ -84,6 +84,17 @@ describe('start / pause', () => {
     expect(pause(start(state)).status).toBe('paused');
     expect(pause(state).status).toBe('idle'); // pause on idle is a no-op
   });
+
+  it('rebuilds a fresh board when starting from over (Play again)', () => {
+    const dead: GameState = { ...createState(seededRng(3)), status: 'over', score: 4 };
+    const restarted = start(dead, seededRng(7));
+    expect(restarted.status).toBe('running');
+    expect(restarted.score).toBe(0);
+    expect(restarted.snake).toHaveLength(3);
+    // The standard opening board: centre, facing right.
+    expect(restarted.snake[0]).toEqual({ x: Math.floor(GRID_SIZE / 2), y: Math.floor(GRID_SIZE / 2) });
+    expect(restarted.direction).toBe('right');
+  });
 });
 
 describe('tick', () => {
