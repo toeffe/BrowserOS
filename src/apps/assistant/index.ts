@@ -36,6 +36,7 @@ const SETTINGS_PATH = `${DIR}/settings.json`;
 const CHATS_PATH = `${DIR}/chats.json`;
 
 const decoder = new TextDecoder();
+const encoder = new TextEncoder();
 
 let settings: AssistantSettings = { ...DEFAULT_SETTINGS };
 let chats: Chat[] = [];
@@ -199,7 +200,7 @@ function postChat(): void {
 async function persistSettings(): Promise<void> {
   try {
     await client.call('fs.mkdir', { path: DIR, recursive: true });
-    await client.call('fs.write', { path: SETTINGS_PATH, data: JSON.stringify(settings) });
+    await client.call('fs.write', { path: SETTINGS_PATH, data: encoder.encode(JSON.stringify(settings)) });
   } catch (error) {
     console.error('assistant could not save settings', error);
   }
@@ -208,7 +209,7 @@ async function persistSettings(): Promise<void> {
 async function persistChats(): Promise<void> {
   try {
     await client.call('fs.mkdir', { path: DIR, recursive: true });
-    await client.call('fs.write', { path: CHATS_PATH, data: JSON.stringify(chats) });
+    await client.call('fs.write', { path: CHATS_PATH, data: encoder.encode(JSON.stringify(chats)) });
   } catch (error) {
     console.error('assistant could not save chats', error);
   }
