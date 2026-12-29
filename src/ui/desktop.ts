@@ -61,6 +61,12 @@ export interface GlueContext {
    * table stays unchanged, and the new window+glue appear synchronously.
    */
   launch: (appId: string, args?: Record<string, unknown>) => number;
+  /**
+   * The args this process was launched with (undefined for restores and for
+   * plain launches). Lets glue seed itself — the Image Viewer opens the
+   * `defaultPath` the assistant or Files passed (plan §4.2).
+   */
+  args?: Record<string, unknown>;
 }
 
 export interface DesktopOptions {
@@ -78,6 +84,15 @@ export interface DesktopOptions {
    * headless (it drives itself purely through syscalls).
    */
   glueFactory?: (context: GlueContext) => AppGlue | undefined;
+  /**
+   * The taskbar mic button (assistant, plan §4.5). onToggle fires on click
+   * and on Ctrl+Space; main.ts brings the assistant up if needed and pushes
+   * the mic toggle to its worker. Desktop.setMicListening() mirrors the
+   * assistant's mic state back onto the button.
+   */
+  mic?: {
+    onToggle: () => void;
+  };
 }
 
 interface OpenWindow {
@@ -105,6 +120,8 @@ export class Desktop {
   private readonly layout: LayoutStore;
   private readonly ui: UiService;
   private readonly glueFactory: ((context: GlueContext) => AppGlue | undefined) | undefined;
+  private readonly micHook: { onToggle: () => void } | undefined;
+  private micButton: HTMLButtonElement | undefined;
 
   private readonly windows = new Map<number, OpenWindow>();
   /** Most-recently-focused pids first; the last entry is the focused window. */
@@ -137,6 +154,7 @@ export class Desktop {
     this.layout = options.layout;
     this.ui = options.ui;
     this.glueFactory = options.glueFactory;
+    this.micHook = options.mic;
   }
 
   /** Build the surface, wire every listener, restore the layout, start. */
@@ -181,6 +199,24 @@ export class Desktop {
       overlayHost: this.wallpaper,
     });
     this.notifications.mount();
+
+    // The mic button sits between the bell and the theme button (tray reads
+    // bell, mic, theme, clock). It is optional: no hook, no button.
+    if (this.micHook !== undefined) {
+      const rightSlot = this.taskbar.getRightSlot();
+      const themeButton = this.root.querySelector<HTMLElement>('.nova-theme-button');
+      if (rightSlot !== undefined) {
+        const micButton = document.createElement('button');
+        micButton.type = 'button';
+        micButton.className = 'nova-mic-button';
+        micButton.textContent = '🎙';
+        micButton.setAttribute('aria-label', 'Assistant microphone');
+        micButton.setAttribute('aria-pressed', 'false');
+        micButton.addEventListener('click', () => this.micHook?.onToggle());
+        rightSlot.insertBefore(micButton, themeButton ?? rightSlot.firstChild);
+        this.micButton = micButton;
+      }
+    }
 
     // The tray clock button opens the calendar flyout above the tray; the
     // desktop owns the flyout and hands it the clock button so pointer
@@ -344,6 +380,14 @@ export class Desktop {
         }
         return;
       }
+      // Ctrl+Space toggles the assistant mic (plan §4.5). It is also the
+      // IME-switch combo on some layouts; the taskbar button stays as the
+      // fallback, and preventDefault keeps browsers from acting on it.
+      if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'Space') {
+        event.preventDefault();
+        this.micHook?.onToggle();
+        return;
+      }
       // Alt-Tab is swallowed by some OS/browser combos; Ctrl+` is the
       // guaranteed fallback. Both switch to the most recent other window.
       if ((event.altKey && event.key === 'Tab') || (event.ctrlKey && event.key === '`')) {
@@ -371,6 +415,16 @@ export class Desktop {
     const open = this.windows.get(pid);
     if (open === undefined) return;
     open.glue = glue;
+  }
+
+  /**
+   * Mirror the assistant's mic state onto the taskbar mic button (plan
+   * §4.5). No-op when no mic hook is installed or the button is missing.
+   */
+  setMicListening(listening: boolean): void {
+    if (this.micButton === undefined) return;
+    this.micButton.setAttribute('aria-pressed', String(listening));
+    this.micButton.classList.toggle('active', listening);
   }
 
   /** The window for a pid, if one is open (glue and taskbar lookups). */
@@ -468,6 +522,7 @@ export class Desktop {
         kernel: this.kernel,
         manifest,
         launch: (id, launchArgs) => this.launch(id, launchArgs),
+        ...(args !== undefined ? { args } : {}),
       }),
       hung: false,
     };

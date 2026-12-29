@@ -55,6 +55,10 @@ export class TetrisGlue {
   private lobbyCode: string | null;
   /** True once the game document has loaded and the listeners below are wired. */
   private loaded = false;
+  /** Mirror of the game's mute state, kept in sync by host-ack messages. */
+  private muted = false;
+  /** Host commands that arrived before the game document was ready. */
+  private readonly pendingHostCommands: { command: string; mode?: string }[] = [];
 
   constructor(options: TetrisGlueOptions) {
     this.window = options.window;
@@ -115,6 +119,8 @@ export class TetrisGlue {
 
     // Acks for host-bridge commands come back on this window. Only same-origin
     // acks count; a refused command (ok: false) is worth a diagnostic line.
+    // Successful mute/unmute acks also mirror the game's mute state, so the
+    // conditional mute/unmute below stays accurate (plan §4.2).
     window.addEventListener('message', (event) => {
       if (event.origin !== window.location.origin) return;
       const data: unknown = event.data;
@@ -123,7 +129,10 @@ export class TetrisGlue {
       if (ack.type !== 'novaos:host-ack') return;
       if (ack.ok !== true) {
         console.warn(`tetris host-bridge refused "${String(ack.command)}": ${String(ack.detail)}`);
+        return;
       }
+      if (ack.command === 'mute') this.muted = true;
+      if (ack.command === 'unmute') this.muted = false;
     });
 
     // The game document arrives asynchronously; wire the in-frame bridge once
@@ -138,6 +147,13 @@ export class TetrisGlue {
       // minimized while the document was loading). The game dedupes repeats.
       target.postMessage({ type: 'novaos:visibility', hidden: this.window.element.hidden }, window.location.origin);
 
+      // Host commands that arrived while the document was loading (the
+      // assistant can start Tetris and command it in the same breath) now
+      // reach the game. sendHostCommand re-checks `loaded`, which is set.
+      for (const pending of this.pendingHostCommands.splice(0)) {
+        this.sendHostCommand(pending.command, pending.mode);
+      }
+
       // A real click inside the frame raises the window: dispatch a synthetic
       // pointerdown on the window element, whose own listener runs the desktop
       // focus/raise hooks. Drag/resize listeners live on the bar and grips
@@ -149,14 +165,18 @@ export class TetrisGlue {
         this.window.element.dispatchEvent(new PointerEvent('pointerdown'));
       });
       doc.addEventListener('keydown', (event) => {
-        // Alt+Tab / Ctrl+` belong to the desktop (its keyListener lives on the
-        // parent document); every other key — game keys and Escape — stays in
-        // the game.
-        const desktopCombo = (event.altKey && event.key === 'Tab') || (event.ctrlKey && event.key === '`');
+        // Alt+Tab / Ctrl+` / Ctrl+Space belong to the desktop (its keyListener
+        // lives on the parent document): window switching and the assistant
+        // mic. Every other key — game keys and Escape — stays in the game.
+        const desktopCombo =
+          (event.altKey && event.key === 'Tab') ||
+          (event.ctrlKey && event.key === '`') ||
+          (event.ctrlKey && event.code === 'Space');
         if (!desktopCombo) return;
         event.preventDefault();
         document.dispatchEvent(new KeyboardEvent('keydown', {
           key: event.key,
+          code: event.code,
           altKey: event.altKey,
           ctrlKey: event.ctrlKey,
           bubbles: true,
@@ -189,11 +209,20 @@ export class TetrisGlue {
   /**
    * Post a host-bridge command (start/pause/resume/mute) to the game frame.
    * This is the channel the assistant drives the game through (phase 3); the
-   * ack arrives back on this window as `novaos:host-ack`.
+   * ack arrives back on this window as `novaos:host-ack`. Commands that
+   * arrive before the game document is ready are queued and flushed on load;
+   * mute/unmute are conditional on the mirrored state, so a redundant command
+   * is a no-op instead of a toggle.
    */
   sendHostCommand(command: string, mode?: string): void {
+    if ((command === 'mute' && this.muted) || (command === 'unmute' && !this.muted)) return;
     const target = this.frame.contentWindow;
-    if (target === null) return;
+    if (target === null || !this.loaded) {
+      if (this.pendingHostCommands.length < 8) {
+        this.pendingHostCommands.push(mode === undefined ? { command } : { command, mode });
+      }
+      return;
+    }
     const payload: { type: string; command: string; mode?: string } = { type: 'novaos:host-command', command };
     if (mode !== undefined) payload.mode = mode;
     target.postMessage(payload, window.location.origin);

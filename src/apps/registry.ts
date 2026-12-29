@@ -163,6 +163,47 @@ export const TETRIS_MANIFEST: AppManifest = {
 };
 
 /**
+ * Nova, the assistant (docs/INTEGRATION_PLAN.md §4). Single instance: one
+ * worker owns the mic session, the loaded model and the chat history. No
+ * `storage` capability — chats and settings are files under
+ * /home/user/.assistant/, written through fs. Restored windows never load a
+ * model or open the mic on their own.
+ */
+export const ASSISTANT_MANIFEST: AppManifest = {
+  id: 'assistant',
+  name: 'Assistant',
+  icon:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="5" y="7" width="14" height="12" rx="3"/>' +
+    '<path d="M12 7V4"/>' +
+    '<circle cx="12" cy="3" r="1" fill="currentColor" stroke="none"/>' +
+    '<path d="M9 12h.01M15 12h.01"/>' +
+    '<path d="M9.5 16h5"/>' +
+    '</svg>',
+  description:
+    'Nova — the voice and text assistant. Opens apps, writes notes, snaps ' +
+    'windows, does maths and answers questions; destructive actions always ' +
+    'ask first. Typed commands work without any model.',
+  keywords: ['assistant', 'nova', 'voice', 'ai', 'agent', 'helper', 'chat'],
+  permissions: [
+    'fs.read',
+    'fs.write',
+    'fs.delete',
+    'proc.view',
+    'proc.control',
+    'ui.launch',
+    'ui.windows',
+    'ui.appearance',
+    'notify',
+    'ai.llm',
+    'ai.speech',
+    'ai.mic',
+  ],
+  defaultSize: { w: 420, h: 600 },
+  singleInstance: true,
+};
+
+/**
  * Headless harness for the ai syscalls — dev/test builds only (the gate
  * below), so the production launcher never lists it. The e2e suite drives
  * ai.load/generate/speak/listen/cancel through it and kills it to prove the
@@ -196,6 +237,7 @@ const MANIFESTS: Record<string, AppManifest> = {
   imageviewer: IMAGEVIEWER_MANIFEST,
   snake: SNAKE_MANIFEST,
   tetris: TETRIS_MANIFEST,
+  assistant: ASSISTANT_MANIFEST,
   ...(DEV_OR_TEST && { 'ai-test': AI_TEST_MANIFEST }),
 };
 
@@ -233,6 +275,8 @@ export function createAppWorker(appId: string): Worker {
       return new Worker(new URL('./snake/index.ts', import.meta.url), { type: 'module' });
     case 'tetris':
       return new Worker(new URL('./tetris/index.ts', import.meta.url), { type: 'module' });
+    case 'assistant':
+      return new Worker(new URL('./assistant/index.ts', import.meta.url), { type: 'module' });
     // Dev/test harness only — its manifest is gated out of production builds,
     // so the launcher can never reach this case there.
     case 'ai-test':

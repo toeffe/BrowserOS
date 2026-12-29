@@ -26,10 +26,14 @@ export const LOG_CAP_BYTES = 64 * 1024;
 /** At most 5 tool steps per request (plan §4.3). */
 export const MAX_STEPS = 5;
 
-/** Tool-selection defaults: low temperature, thinking off for Qwen3 (plan §4.4). */
+/**
+ * Tool-selection defaults: low temperature, thinking off for the Qwen3 family
+ * (plan §4.4). The keys are the ai.generate wire vocabulary — the ai service
+ * maps `thinking` onto the loaded model's chat-template kwarg.
+ */
 export const DEFAULT_GEN_PARAMS: Readonly<Record<string, unknown>> = {
   temperature: 0.1,
-  enable_thinking: false,
+  thinking: false,
 };
 
 /**
@@ -53,6 +57,8 @@ export interface AgentOptions {
   history?: () => AiChatMessage[];
   /** Generation params overriding DEFAULT_GEN_PARAMS (settings panel). */
   genParams?: Record<string, unknown>;
+  /** System prompt override; undefined keeps SYSTEM_PROMPT (settings panel). */
+  systemPrompt?: string;
   /** True when an open Text Editor has unsaved changes at `path` (plan §4.3). */
   editorDirty?: (path: string) => boolean;
   /** One line per recorded action, for the panel log. */
@@ -315,7 +321,7 @@ export function createAgent(options: AgentOptions): Agent {
   async function runLlmLoop(text: string, llm: LlmBridge): Promise<TurnResult> {
     const params = { ...DEFAULT_GEN_PARAMS, ...options.genParams };
     const messages: AiChatMessage[] = [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: options.systemPrompt ?? SYSTEM_PROMPT },
       ...(options.history?.() ?? []),
       { role: 'user', content: text },
     ];

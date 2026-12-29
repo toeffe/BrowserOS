@@ -37,6 +37,7 @@ export type AiPush =
   | { event: 'speech.end' }
   | { event: 'speech.error'; message: string }
   | { event: 'asr.state'; state: string }
+  | { event: 'asr.level'; level: number }
   | { event: 'asr.text'; text: string }
   | { event: 'asr.hush' };
 
@@ -289,6 +290,7 @@ export class AiService implements SystemService {
     }
     const deviceId = asText(params['deviceId']);
     const pid = context.pid;
+    let lastMicLevelAt = 0;
     void startMic({
       ...(deviceId !== '' && { deviceId }),
       // Mic gating (mic.ts): drop chunks while the model is loading, a
@@ -301,8 +303,15 @@ export class AiService implements SystemService {
         this.hush();
         this.push(pid, { event: 'asr.hush' });
       },
-      // Levels feed a UI meter; they are not part of the wire surface.
-      onLevel: () => undefined,
+      // Levels feed the assistant's mic meter (plan §4.5), throttled so the
+      // push channel stays quiet; not part of the wire surface beyond that.
+      onLevel: (level) => {
+        const now = performance.now();
+        if (now - lastMicLevelAt < 100) return;
+        lastMicLevelAt = now;
+        // RMS of speech is well below 1; scale so a normal voice fills the meter.
+        this.push(pid, { event: 'asr.level', level: Math.min(1, level * 4) });
+      },
       onState: (state) => this.push(pid, { event: 'asr.state', state }),
     }).catch((error: unknown) => {
       this.push(pid, { event: 'asr.state', state: `Could not start the microphone: ${messageOf(error)}` });

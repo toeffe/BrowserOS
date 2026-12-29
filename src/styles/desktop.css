@@ -458,6 +458,20 @@ html[data-theme='dark'] {
   color: var(--chrome-ink-soft);
 }
 
+/* Taskbar mic button (assistant, plan §4.5): same footprint as the theme
+   button; .active mirrors the assistant's mic state. */
+.nova-mic-button {
+  height: 36px;
+  padding: 0 10px;
+  color: var(--chrome-ink-soft);
+}
+
+.nova-mic-button.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+}
+
 /* The tray clock stacks the time over the date, right-aligned, the way
    Windows 11 does — and it is a button: clicking it opens the calendar
    flyout. The .nova-taskbar prefix out-specifies the generic button rule

@@ -757,3 +757,371 @@
   border: 0;
   display: block;
 }
+
+/* ------------------------------------------------------------------ assistant */
+
+/* Nova (plan §4): a column of header, transcript, confirm panel and input.
+   The root fills the window body; only the transcript scrolls. */
+.nova-assistant {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 8px;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.nova-assist-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nova-assist-chip {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.nova-assist-chip[data-state='ready'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.nova-assist-chip[data-state='loading'] {
+  background: var(--surface-alt);
+  color: var(--warn);
+}
+
+.nova-assist-head select,
+.nova-assist-head button {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.nova-assist-model {
+  flex: 1;
+  min-width: 120px;
+}
+
+/* Download/load progress: a thin bar under the header. */
+.nova-assist-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+}
+
+.nova-assist-progress-bar {
+  height: 6px;
+  width: 0%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.nova-assist-progress-label {
+  font-size: 11px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Settings + chat panels: collapsed sheets over the transcript area. */
+.nova-assist-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.nova-assist-setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.nova-assist-setting select,
+.nova-assist-setting input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  font-size: 12px;
+}
+
+.nova-assist-setting-wide {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.nova-assist-setting-wide textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--sans);
+  font-size: 12px;
+  resize: vertical;
+}
+
+/* Chat list rows. */
+.nova-assist-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nova-assist-chat-row.current .nova-assist-chat-open {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nova-assist-chat-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nova-assist-chat-delete {
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  padding: 4px;
+  cursor: pointer;
+}
+
+.nova-assist-chat-delete:hover {
+  color: var(--danger);
+}
+
+/* Transcript: scrolling column of bubbles. */
+.nova-assist-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.nova-assist-hint {
+  color: var(--ink-soft);
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+.nova-assist-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 92%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+}
+
+.nova-assist-msg-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+
+.nova-assist-msg-assistant {
+  align-self: flex-start;
+}
+
+.nova-assist-msg-who {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.nova-assist-msg-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Confirmation panel (plan §4.3): one pending destructive action. */
+.nova-assist-confirm {
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nova-assist-confirm-action {
+  margin: 0;
+  font-weight: 600;
+}
+
+.nova-assist-confirm-warning {
+  margin: 0;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.nova-assist-confirm-row {
+  display: flex;
+  gap: 6px;
+}
+
+.nova-assist-confirm-row button {
+  flex: 1;
+  height: 30px;
+}
+
+/* Action log: a collapsed <details> above the input row. */
+.nova-assist-log {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.nova-assist-log summary {
+  cursor: pointer;
+}
+
+.nova-assist-log ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+/* Input row: mic + meter, text input, send/stop. */
+.nova-assist-inputrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nova-assist-mic {
+  height: 34px;
+  width: 34px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 15px;
+  flex: none;
+}
+
+.nova-assist-mic.active {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+
+.nova-assist-meter {
+  width: 34px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-alt);
+  overflow: hidden;
+  flex: none;
+}
+
+.nova-assist-meter i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 90ms linear;
+}
+
+.nova-assist-micstate {
+  font-size: 11px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nova-assist-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.nova-assist-send,
+.nova-assist-stop {
+  height: 34px;
+  padding: 0 12px;
+  flex: none;
+}
+
+/* Toast: transient errors/notes above everything else. */
+.nova-assist-toast {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 56px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
+  font-size: 12px;
+}
+
+.nova-assist-toast[data-level='error'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Download consent (plan §4.4): blocks the header area until answered. */
+.nova-assist-consent {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.35);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  z-index: 5;
+}
+
+.nova-assist-consent-text {
+  margin: 0;
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.nova-assist-consent-row {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

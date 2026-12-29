@@ -266,7 +266,7 @@ describe('LLM fallback', () => {
     expect(call?.messages).toContainEqual({ role: 'user', content: 'earlier question' });
     expect(call?.messages[call.messages.length - 1]).toEqual({ role: 'user', content: 'hello there' });
     expect(call?.params?.temperature).toBe(0.1);
-    expect(call?.params?.enable_thinking).toBe(false);
+    expect(call?.params?.thinking).toBe(false);
   });
 
   it('lets settings override the generation params', async () => {

@@ -31,6 +31,8 @@ import { CalculatorGlue } from './apps/calculator/glue';
 import { ImageViewerGlue } from './apps/imageviewer/glue';
 import { SnakeGlue } from './apps/snake/glue';
 import { TetrisGlue } from './apps/tetris/glue';
+import { AssistantGlue } from './apps/assistant/glue';
+import { EditorDirtyTracker } from './apps/editor/dirty';
 import './styles/base.css';
 import './styles/desktop.css';
 import './styles/apps.css';
@@ -105,6 +107,17 @@ async function boot(): Promise<void> {
   await appearance.load();
   const layout = new LayoutStore({ store });
 
+  // Assistant wiring (plan §4.3/§4.5). The editor dirty tracker is shared:
+  // EditorGlue reports per-path unsaved state, and every change is relayed
+  // to the assistant worker (which keeps a synchronous mirror) so it can
+  // warn before writing over unsaved edits. The assistant pid stays null
+  // until the app first launches; pushes to a null/exited pid are skipped.
+  const editorDirty = new EditorDirtyTracker();
+  let assistantPid: number | null = null;
+  let assistantMicOn = false;
+  /** The running TetrisGlue, if any — the agent-tetris host bridge target. */
+  let tetrisGlue: TetrisGlue | null = null;
+
   const desktop = new Desktop({
     root,
     bus,
@@ -124,7 +137,7 @@ async function boot(): Promise<void> {
             launch: context.launch,
           });
         case 'editor':
-          return new EditorGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+          return new EditorGlue({ pid: context.pid, window: context.window, kernel: context.kernel, dirty: editorDirty });
         case 'settings':
           return new SettingsGlue({
             pid: context.pid,
@@ -136,16 +149,63 @@ async function boot(): Promise<void> {
           return new TaskManagerGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
         case 'calculator':
           return new CalculatorGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
-        case 'imageviewer':
-          return new ImageViewerGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
+        case 'imageviewer': {
+          // The assistant's ui.open passes {path}; seed the viewer's input
+          // with it (plan §4.2). Restores and plain launches pass nothing.
+          const launchPath = typeof context.args?.['path'] === 'string' ? context.args['path'] : undefined;
+          return new ImageViewerGlue({
+            pid: context.pid,
+            window: context.window,
+            kernel: context.kernel,
+            ...(launchPath !== undefined ? { defaultPath: launchPath } : {}),
+          });
+        }
         case 'snake':
           return new SnakeGlue({ pid: context.pid, window: context.window, kernel: context.kernel });
-        case 'tetris':
-          return new TetrisGlue({ window: context.window });
+        case 'tetris': {
+          const glue = new TetrisGlue({ window: context.window });
+          tetrisGlue = glue;
+          return glue;
+        }
+        case 'assistant': {
+          assistantPid = context.pid;
+          const glue = new AssistantGlue({
+            pid: context.pid,
+            window: context.window,
+            kernel,
+            onMicChange: (on) => {
+              assistantMicOn = on;
+              desktop.setMicListening(on);
+            },
+            onTetrisCommand: (command, mode) => tetrisGlue?.sendHostCommand(command, mode),
+          });
+          // Replay current dirty state: files edited before the assistant
+          // launched must still trigger the unsaved-changes warning.
+          for (const path of editorDirty.dirtyPaths()) {
+            kernel.push(context.pid, 'ui', { kind: 'editor-dirty', path, dirty: true });
+          }
+          return glue;
+        }
         default:
           // Headless apps (spin) need no glue.
           return undefined;
       }
+    },
+    mic: {
+      // Taskbar mic button + Ctrl+Space (plan §4.5): bring the assistant up
+      // if needed, then toggle its mic. The worker reports the resulting
+      // state back through onMicChange.
+      onToggle: () => {
+        if (assistantPid === null) {
+          try {
+            assistantPid = desktop.launch('assistant');
+          } catch (error) {
+            console.error('NovaOS could not open the assistant', error);
+            return;
+          }
+        }
+        kernel.push(assistantPid, 'ui', { kind: 'mic', on: !assistantMicOn });
+      },
     },
   });
   // Hold the mount until the page is fully loaded so the first layout pass
@@ -178,6 +238,22 @@ async function boot(): Promise<void> {
     for (const watch of fs.watchersFor(event.path)) {
       kernel.push(watch.pid, 'fs', { path: event.path, op: event.op });
     }
+  });
+
+  // Relay Text Editor unsaved-changes state to the assistant worker (plan
+  // §4.3). Skipped while the assistant is not running; its launch replays
+  // the current dirty state instead.
+  editorDirty.onChange((path, dirty) => {
+    if (assistantPid !== null) kernel.push(assistantPid, 'ui', { kind: 'editor-dirty', path, dirty });
+  });
+
+  // A closed assistant window clears the mic wiring: the next Ctrl+Space
+  // launches a fresh instance.
+  bus.subscribe('process:exited', (event) => {
+    if (event.pid !== assistantPid) return;
+    assistantPid = null;
+    assistantMicOn = false;
+    desktop.setMicListening(false);
   });
 
   // AI engine results: the ai service emits them as bus events; forward each
